@@ -98,17 +98,16 @@ test("deriveViewModel produces accurate states across all preview scenarios", ()
   assert.equal(spark.systemId, "0D8E");
   assert.equal(spark.latestVersion, "1.3.1");
 
-  // Even before the helper is installed, canExecuteUpdate is true so one click
-  // installs + stages in a single Polkit prompt (no separate setup step!)
+  // When helper is not yet installed, needsHelperInstall exposes explicit Install BIOS Flasher button
   const needsSetup = Model.deriveViewModel(null, "needs_setup");
   assert.equal(needsSetup.helperStatus, "missing");
   assert.equal(needsSetup.helperInstalled, false);
   assert.equal(needsSetup.canSelfInstall, true);
-  assert.equal(needsSetup.canExecuteUpdate, true);
   assert.equal(needsSetup.needsHelperInstall, true);
+  assert.equal(needsSetup.canExecuteUpdate, false);
   assert.deepEqual(
     Array.from(Model.availableActions(needsSetup)),
-    ["stageReboot", "stageOnly", "releaseNotes", "refresh"]
+    ["installHelper", "releaseNotes", "refresh"]
   );
 });
 
@@ -117,4 +116,13 @@ test("moveActionCursor clamps cleanly within bounds", () => {
   assert.equal(Model.moveActionCursor(0, 1, 3), 1);
   assert.equal(Model.moveActionCursor(2, 1, 3), 2);
   assert.equal(Model.moveActionCursor(0, 1, 0), 0);
+});
+
+test("every strings.t() key in Panel.qml exists in i18n/en.json", () => {
+  const qml = fs.readFileSync(path.join(__dirname, "Panel.qml"), "utf8");
+  const missing = [];
+  for (const m of qml.matchAll(/strings\.t\("([^"]+)"\)/g)) {
+    if (!(m[1] in en)) missing.push(m[1]);
+  }
+  assert.deepEqual(missing, [], "Missing i18n keys: " + missing.join(", "));
 });

@@ -189,8 +189,8 @@ function deriveViewModel(rawStatus, previewState) {
   var updateAvailable = matched && !!match.updateAvailable;
   var canStage = !!constraints.canStage;
   var handoffReady = !!handoff.ready;
-  var helperCanRun = helperInstalled || (canSelfInstall && (helperStatus === "missing" || helperStatus === "outdated"));
-  var canExecuteUpdate = matched && updateAvailable && canStage && handoffReady && helperCanRun;
+  var needsHelperInstall = matched && !helperInstalled && canSelfInstall && (helperStatus === "missing" || helperStatus === "outdated");
+  var canExecuteUpdate = matched && updateAvailable && canStage && handoffReady && helperInstalled;
 
   var statusKind = "unsupported";
   if (staged) {
@@ -199,7 +199,7 @@ function deriveViewModel(rawStatus, previewState) {
     statusKind = "unsupported";
   } else if (!updateAvailable) {
     statusKind = "up_to_date";
-  } else if (!canExecuteUpdate) {
+  } else if (!canStage || !handoffReady || helperStatus === "missing_deps") {
     statusKind = "blocked";
   } else {
     statusKind = "update_available";
@@ -284,7 +284,7 @@ function deriveViewModel(rawStatus, previewState) {
     matched: matched,
     canStage: canStage,
     canExecuteUpdate: canExecuteUpdate,
-    needsHelperInstall: !helperInstalled && canSelfInstall && (helperStatus === "missing" || helperStatus === "outdated"),
+    needsHelperInstall: needsHelperInstall,
     handoffReady: handoffReady,
     handoffStrategy: sanitizePlainText(handoff.strategy || "", 48),
     handoffTarget: sanitizePlainText(handoff.targetPath || "", 120),
@@ -334,14 +334,15 @@ function buildTooltip(vm, t) {
 // Primary interactive actions for keyboard navigation.
 function availableActions(vm) {
   var actions = [];
+  if (vm.needsHelperInstall) {
+    actions.push(vm.helperStatus === "outdated" ? "updateHelper" : "installHelper");
+  }
   if (vm.statusKind === "staged") {
     actions.push("rebootNow");
-    actions.push("clearStaged");
-  } else if (vm.matched && vm.updateAvailable) {
-    if (vm.canExecuteUpdate) {
-      actions.push("stageReboot");
-      actions.push("stageOnly");
-    }
+    if (vm.helperInstalled) actions.push("clearStaged");
+  } else if (vm.matched && vm.updateAvailable && vm.canExecuteUpdate) {
+    actions.push("stageReboot");
+    actions.push("stageOnly");
   }
   if (vm.detailsUrl) {
     actions.push("releaseNotes");

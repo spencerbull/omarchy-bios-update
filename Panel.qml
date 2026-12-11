@@ -18,6 +18,7 @@ Panel {
 
   property var rawStatus: null
   property bool busy: false
+  property string busyKind: ""
   property bool detailsExpanded: false
   property string actionMessage: ""
   property bool actionIsError: false
@@ -50,7 +51,7 @@ Panel {
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   function heroMetaText() {
-    if (busy) return strings.t("meta.staging")
+    if (busy) return busyKind === "setup" ? strings.t("meta.installing") : strings.t("meta.staging")
     if (vm.statusKind === "loading") return strings.t("meta.loading")
     if (vm.statusKind === "error") return strings.t("meta.error")
     if (vm.statusKind === "unsupported") return strings.t("meta.unsupported")
@@ -112,34 +113,33 @@ Panel {
     refreshStatus()
   }
 
-  // Runs the BIOS update in ONE single Polkit prompt: if the root helper isn't
-  // installed (or is outdated after plugin update), install-system.sh verifies
-  // SHA256SUMS, installs the helper + policy, and immediately execs it.
-  function runPrivilegedStage(flag) {
-    if (previewState !== "" || stageProc.running) return
-    if (!vm.matched || !vm.catalogPath) return
+  function runInstallHelper() {
+    if (previewState !== "" || setupProc.running || stageProc.running) return
+    if (!vm.canSelfInstall) return
     busy = true
+    busyKind = "setup"
     actionMessage = ""
     actionIsError = false
+    setupProc.command = ["pkexec", "/usr/bin/bash", installScript, "--json"]
+    setupProc.running = true
+  }
 
-    var stageArgs = [
+  function runPrivilegedStage(flag) {
+    if (previewState !== "" || stageProc.running || setupProc.running) return
+    if (!vm.matched || !vm.catalogPath || !vm.helperInstalled) return
+    busy = true
+    busyKind = "stage"
+    actionMessage = ""
+    actionIsError = false
+    stageProc.command = [
+      "pkexec",
+      "/usr/local/bin/dell-bios-stage",
       "--catalog", vm.catalogPath,
       "--system-id", vm.systemId,
       "--expected-version", vm.latestVersion,
       "--expected-sha256", vm.sha256,
       flag
     ]
-
-    if (vm.helperInstalled) {
-      stageProc.command = ["pkexec", "/usr/local/bin/dell-bios-stage"].concat(stageArgs)
-    } else if (vm.canSelfInstall) {
-      stageProc.command = ["pkexec", "/usr/bin/bash", installScript, "--install-and-stage", "--"].concat(stageArgs)
-    } else {
-      busy = false
-      actionIsError = true
-      actionMessage = strings.t("helper.missingDeps").arg(vm.missingTools || "pkexec")
-      return
-    }
     stageProc.running = true
   }
 
@@ -242,6 +242,45 @@ Panel {
   }
 
   Process {
+    id: setupProc
+    property string lastOutput: ""
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: setupProc.lastOutput = text
+    }
+    onExited: function(exitCode) {
+      root.busy = false
+      root.busyKind = ""
+      var raw = setupProc.lastOutput
+      setupProc.lastOutput = ""
+      if (exitCode === 126) {
+        root.actionIsError = false
+        root.actionMessage = strings.t("helper.canceled")
+        return
+      }
+      try {
+        var parsed = JSON.parse(raw)
+        if (parsed.ok) {
+          root.actionIsError = false
+          root.actionMessage = strings.t("helper.installedOk")
+        } else {
+          root.actionIsError = true
+          root.actionMessage = strings.t("error.prefix").arg(Model.sanitizePlainText(parsed.error || "Setup failed"))
+        }
+      } catch (e) {
+        if (exitCode === 0) {
+          root.actionIsError = false
+          root.actionMessage = strings.t("helper.installedOk")
+        } else {
+          root.actionIsError = true
+          root.actionMessage = strings.t("error.prefix").arg("Setup failed (code " + exitCode + ")")
+        }
+      }
+      root.refreshStatus()
+    }
+  }
+
+  Process {
     id: stageProc
     property string lastOutput: ""
     stdout: StdioCollector {
@@ -250,6 +289,7 @@ Panel {
     }
     onExited: function(exitCode) {
       root.busy = false
+      root.busyKind = ""
       var raw = stageProc.lastOutput
       stageProc.lastOutput = ""
       if (exitCode === 126) {
@@ -394,6 +434,54 @@ Panel {
           }
 
           PanelSeparator { width: parent.width }
+
+          // ---------- 1b. One-Click BIOS Flasher Setup (when missing or outdated) ----------
+          Column {
+            visible: root.vm.needsHelperInstall
+            width: parent.width
+            spacing: Style.space(8)
+
+            BorderSurface {
+              width: parent.width
+              implicitHeight: setupMsg.implicitHeight + Style.space(14)
+              radius: Style.cornerRadius
+              color: Util.alpha(root.accent, 0.12)
+              borderSpec: Border.flat(Util.alpha(root.accent, 0.55), Style.normalBorderWidth)
+
+              Text {
+                id: setupMsg
+                textFormat: Text.PlainText
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: Style.space(10)
+                anchors.rightMargin: Style.space(10)
+                wrapMode: Text.WordWrap
+                text: root.vm.helperStatus === "outdated"
+                  ? strings.t("helper.outdated")
+                  : strings.t("helper.missing")
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+            }
+
+            Button {
+              width: parent.width
+              bordered: true
+              selected: true
+              enabled: !root.busy
+              foreground: root.foreground
+              accent: root.accent
+              fontFamily: root.fontFamily
+              verticalPadding: Style.space(8)
+              iconText: Model.GLYPHS.shieldCheck
+              text: root.vm.helperStatus === "outdated"
+                ? strings.t("action.updateHelper")
+                : strings.t("action.installHelper")
+              onClicked: root.runInstallHelper()
+            }
+          }
 
           // ---------- 2. Update Available / Blocked Flow ----------
           Column {
@@ -593,9 +681,9 @@ Panel {
               }
             }
 
-            // Single plain-English blocker callout ONLY when blocked
+            // Single plain-English blocker callout ONLY when blocked by power/firmware constraints
             BorderSurface {
-              visible: !root.vm.canExecuteUpdate && root.blockerBannerText() !== ""
+              visible: !root.vm.needsHelperInstall && !root.vm.canExecuteUpdate && root.blockerBannerText() !== ""
               width: parent.width
               implicitHeight: blockerText.implicitHeight + Style.space(14)
               radius: Style.cornerRadius
@@ -618,8 +706,9 @@ Panel {
               }
             }
 
-            // ONE unmistakable primary button (handles first-time setup automatically in one Polkit prompt!)
+            // Primary Update & Reboot button (enabled once helper is installed and constraints pass)
             Button {
+              visible: !root.vm.needsHelperInstall
               width: parent.width
               bordered: true
               selected: root.vm.canExecuteUpdate
