@@ -37,6 +37,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import time
 import urllib.parse
 import urllib.request
 import uuid
@@ -73,7 +74,7 @@ MAX_BIOS_BYTES = 256 * 1024 * 1024  # 256 MiB hard safety cap
 MAX_CATALOG_BYTES = 512 * 1024  # 512 KiB cap for JSON catalog
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 SYSTEM_ID_RE = re.compile(r"^[0-9A-F]{4}$")
-USER_AGENT = "omarchy-dell-bios/1.0"
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 STAGED_STATE_PATH = Path("/var/lib/omarchy-dell-bios/last-staged.json")
 CAPSULE_ON_DISK_REL = Path("EFI/UpdateCapsule/CapsuleUpdateFile0001.bin")
@@ -593,8 +594,8 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def download_and_verify_bios(url: str, expected_size: int, expected_sha256: str, dest: Path, timeout: int = 120) -> Path:
-    """Download a Dell BIOS package over HTTPS and verify exact size and SHA-256."""
+def download_and_verify_bios(url: str, expected_size: int, expected_sha256: str, dest: Path, timeout: int = 300) -> Path:
+    """Download a Dell BIOS package over HTTPS (HTTP/2 curl with retries) and verify size + SHA-256."""
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or parsed.hostname not in ALLOWED_DOWNLOAD_HOSTS:
         raise ValueError(f"Refusing download from untrusted URL: {url}")
@@ -603,32 +604,88 @@ def download_and_verify_bios(url: str, expected_size: int, expected_sha256: str,
     if not SHA256_RE.fullmatch(expected_sha256.lower()):
         raise ValueError("Invalid expected SHA-256")
 
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    hasher = hashlib.sha256()
-    written = 0
     tmp_path = dest.with_suffix(dest.suffix + ".part")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        final_parsed = urllib.parse.urlparse(resp.geturl())
+    tmp_path.unlink(missing_ok=True)
+
+    curl_bin = shutil.which("curl") or ("/usr/bin/curl" if Path("/usr/bin/curl").is_file() else None)
+    if curl_bin:
+        cmd = [
+            curl_bin,
+            "-fsSL",
+            "--http2",
+            "--proto", "=https",
+            "--proto-redir", "=https",
+            "--retry", "4",
+            "--retry-all-errors",
+            "--retry-delay", "2",
+            "--connect-timeout", "20",
+            "--max-time", str(timeout),
+            "--max-filesize", str(expected_size),
+            "-A", USER_AGENT,
+            "-H", "Accept: */*",
+            "--write-out", "%{url_effective}",
+            "-o", str(tmp_path),
+            url,
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if res.returncode != 0:
+            tmp_path.unlink(missing_ok=True)
+            err = (res.stderr or res.stdout or f"curl exited with code {res.returncode}").strip()
+            raise RuntimeError(f"Download failed: {err}")
+        final_url = (res.stdout or url).strip()
+        final_parsed = urllib.parse.urlparse(final_url)
         if final_parsed.scheme != "https" or final_parsed.hostname not in ALLOWED_DOWNLOAD_HOSTS:
-            raise ValueError(f"Redirected to untrusted host: {resp.geturl()}")
-        with tmp_path.open("wb") as fh:
-            while True:
-                chunk = resp.read(256 * 1024)
-                if not chunk:
-                    break
-                written += len(chunk)
-                if written > expected_size:
-                    raise ValueError(f"Downloaded bytes ({written}) exceeded expected size ({expected_size})")
-                hasher.update(chunk)
-                fh.write(chunk)
-            fh.flush()
-            os.fsync(fh.fileno())
+            tmp_path.unlink(missing_ok=True)
+            raise ValueError(f"Redirected to untrusted host: {final_url}")
+    else:
+        last_err: Exception | None = None
+        for attempt in range(4):
+            try:
+                req = urllib.request.Request(
+                    url,
+                    headers={
+                        "User-Agent": USER_AGENT,
+                        "Accept": "*/*",
+                        "Connection": "close",
+                    },
+                )
+                written = 0
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    final_parsed = urllib.parse.urlparse(resp.geturl())
+                    if final_parsed.scheme != "https" or final_parsed.hostname not in ALLOWED_DOWNLOAD_HOSTS:
+                        raise ValueError(f"Redirected to untrusted host: {resp.geturl()}")
+                    with tmp_path.open("wb") as fh:
+                        while True:
+                            chunk = resp.read(256 * 1024)
+                            if not chunk:
+                                break
+                            written += len(chunk)
+                            if written > expected_size:
+                                raise ValueError(
+                                    f"Downloaded bytes ({written}) exceeded expected size ({expected_size})"
+                                )
+                            fh.write(chunk)
+                        fh.flush()
+                        os.fsync(fh.fileno())
+                last_err = None
+                break
+            except Exception as exc:
+                last_err = exc
+                tmp_path.unlink(missing_ok=True)
+                if attempt < 3:
+                    time.sleep(2 * (attempt + 1))
+        if last_err is not None:
+            raise last_err
 
-    if written != expected_size:
+    if not tmp_path.is_file():
+        raise RuntimeError("Download produced no output file")
+
+    actual_size = tmp_path.stat().st_size
+    if actual_size != expected_size:
         tmp_path.unlink(missing_ok=True)
-        raise ValueError(f"Size mismatch: downloaded {written}, expected {expected_size}")
+        raise ValueError(f"Size mismatch: downloaded {actual_size}, expected {expected_size}")
 
-    actual_sha = hasher.hexdigest().lower()
+    actual_sha = sha256_file(tmp_path).lower()
     if actual_sha != expected_sha256.lower():
         tmp_path.unlink(missing_ok=True)
         raise ValueError(f"SHA-256 mismatch: got {actual_sha}, expected {expected_sha256}")
@@ -1150,27 +1207,44 @@ def stage_bios_update(
             ).strip()
             if not pkname or not partnum:
                 raise RuntimeError(f"Could not determine disk/partition for ESP {esp_src}")
+
+            # Remove any stale Dell BIOS Flash entries created by earlier runs
+            before_out = subprocess.check_output(["efibootmgr"], text=True)
+            for stale in re.findall(r"Boot([0-9A-Fa-f]{4})\*?\s+Dell BIOS\b", before_out):
+                subprocess.run(
+                    ["efibootmgr", "--delete-bootnum", "--bootnum", stale],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
             loader = "\\EFI\\DellBiosUpdate\\DellBiosFlash.efi"
+            label = f"Dell BIOS {latest['version']}"
             out = subprocess.check_output(
                 [
                     "efibootmgr",
-                    "--create",
+                    "--create-only",
                     "--disk",
                     f"/dev/{pkname}",
                     "--part",
                     partnum,
                     "--label",
-                    f"Dell BIOS {latest['version']}",
+                    label,
                     "--loader",
                     loader,
                 ],
                 text=True,
             )
-            m = re.search(r"Boot([0-9A-Fa-f]{4})\*?\s+Dell BIOS", out)
+            m = re.search(rf"Boot([0-9A-Fa-f]{{4}})\*?\s+{re.escape(label)}", out)
             if not m:
                 raise RuntimeError("Failed to locate newly created efibootmgr Boot entry")
             boot_entry_num = m.group(1).upper()
-            subprocess.run(["efibootmgr", "--bootnext", boot_entry_num], check=True)
+            subprocess.run(
+                ["efibootmgr", "--bootnext", boot_entry_num],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
         else:
             raise RuntimeError(f"Unhandled strategy: {strategy}")
 
@@ -1190,7 +1264,7 @@ def stage_bios_update(
         state_path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 
     if reboot:
-        subprocess.run(["systemctl", "reboot"], check=True)
+        subprocess.run(["systemctl", "reboot"], capture_output=True, text=True, check=True)
 
     return {"ok": True, "staged": True, "receipt": receipt, "plan": plan}
 
@@ -1199,7 +1273,7 @@ def clear_staged_update(
     esp_mount: Path | None = None,
     state_path: Path = STAGED_STATE_PATH,
 ) -> dict[str, Any]:
-    """Remove staged capsule/EFI files and clear receipt (requires root)."""
+    """Remove staged capsule/EFI files, BootNext entry, and receipt (requires root)."""
     if os.geteuid() != 0:
         raise PermissionError("Clearing staged BIOS updates requires root privileges")
     removed: list[str] = []
@@ -1209,6 +1283,17 @@ def clear_staged_update(
         if p.exists():
             p.unlink()
             removed.append(str(p))
+    if shutil.which("efibootmgr"):
+        res = subprocess.run(["efibootmgr"], capture_output=True, text=True, check=False)
+        if res.returncode == 0:
+            for bootnum in re.findall(r"Boot([0-9A-Fa-f]{4})\*?\s+Dell BIOS\b", res.stdout):
+                subprocess.run(
+                    ["efibootmgr", "--delete-bootnum", "--bootnum", bootnum],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+            subprocess.run(["efibootmgr", "--delete-bootnext"], capture_output=True, text=True, check=False)
     if state_path.exists():
         state_path.unlink()
         removed.append(str(state_path))
