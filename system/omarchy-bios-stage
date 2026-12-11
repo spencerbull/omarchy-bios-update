@@ -17,8 +17,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
+
+# Pin PATH to trusted system directories before resolving any helper binaries as root
+os.environ["PATH"] = "/usr/bin:/usr/sbin:/bin:/sbin"
 
 LIB_DIR = Path("/usr/local/lib/omarchy-bios-update")
 if LIB_DIR.is_dir():

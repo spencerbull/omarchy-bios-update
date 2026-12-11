@@ -69,6 +69,8 @@ test("isSafeDetailsUrl allows only official vendor HTTPS support URLs", () => {
   );
   assert.equal(Model.isSafeDetailsUrl("http://www.dell.com/support/test"), false);
   assert.equal(Model.isSafeDetailsUrl("https://evil.com/support/test"), false);
+  assert.equal(Model.isSafeDetailsUrl("https://www.dell.com@evil.com/support/test"), false);
+  assert.equal(Model.isSafeDetailsUrl("https://www.dell.com/support/foo\\bar"), false);
   assert.equal(Model.isSafeDetailsUrl("javascript:alert(1)"), false);
   assert.equal(Model.isSafeDetailsUrl("file:///etc/passwd"), false);
 });

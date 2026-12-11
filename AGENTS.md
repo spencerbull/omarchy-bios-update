@@ -22,7 +22,7 @@ This file guides AI coding agents (Claude, Codex, Gemini, Antigravity, etc.) con
 | `scripts/bios-update-check` | Unprivileged JSON CLI (`status`, `refresh-catalog`, `dry-run`) called by `Panel.qml` |
 | `system/omarchy-bios-stage` | Privileged `pkexec` entry point installed at `/usr/local/bin/omarchy-bios-stage` |
 | `system/spencerbull.bios-update.policy` | Polkit `auth_admin` policy for `/usr/local/bin/omarchy-bios-stage` |
-| `install-system.sh` / `SHA256SUMS` | Digest-verified root installer (supports `--json`, `--install-and-stage`, `--uninstall`) |
+| `install-system.sh` / `SHA256SUMS` | Digest-verified TOCTOU-safe root installer (supports `--json`, `--uninstall`) |
 | `tests/test_bios_update.py` | Python unit test suite (strictly non-destructive) |
 
 ---

@@ -34,6 +34,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import tempfile
@@ -81,6 +82,7 @@ MAX_BIOS_BYTES = 256 * 1024 * 1024  # 256 MiB hard safety cap
 MAX_CATALOG_BYTES = 512 * 1024  # 512 KiB cap for JSON catalog
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 SYSTEM_ID_RE = re.compile(r"^[A-Z0-9._-]{2,32}$")
+SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 STAGED_STATE_PATH = Path("/var/lib/omarchy-bios-update/last-staged.json")
@@ -385,9 +387,27 @@ def detect_hardware(
     }
 
 
+def _validate_safe_filename(name: str, context: str = "filename") -> str:
+    cleaned = (name or "").strip()
+    if (
+        not cleaned
+        or "/" in cleaned
+        or "\\" in cleaned
+        or ".." in cleaned
+        or cleaned in (".", "..")
+        or not SAFE_FILENAME_RE.fullmatch(cleaned)
+    ):
+        raise ValueError(f"Unsafe {context} rejected: {name!r}")
+    return cleaned
+
+
 def load_and_validate_catalog(catalog_path: Path) -> dict[str, Any]:
-    """Load bios-catalog.json with strict size and schema checks."""
-    raw = catalog_path.read_bytes()
+    """Load bios-catalog.json with strict regular-file, bounded-size, and schema checks."""
+    st = os.stat(catalog_path)
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError("Catalog path must be a regular file")
+    with catalog_path.open("rb") as fh:
+        raw = fh.read(MAX_CATALOG_BYTES + 1)
     if len(raw) > MAX_CATALOG_BYTES:
         raise ValueError(f"Catalog file exceeds {MAX_CATALOG_BYTES} bytes")
     data = json.loads(raw.decode("utf-8"))
@@ -405,6 +425,7 @@ def load_and_validate_catalog(catalog_path: Path) -> dict[str, Any]:
         latest = entry.get("latest")
         if not isinstance(latest, dict):
             raise ValueError(f"Device {sid} missing latest BIOS object")
+        _validate_safe_filename(latest.get("fileName", ""), f"catalog fileName for {sid}")
         vendor_key = (entry.get("vendor") or "dell").strip().lower()
         vendor_hosts = VENDOR_DOWNLOAD_HOSTS.get(vendor_key, set())
         url = latest.get("downloadUrl", "")
@@ -494,12 +515,16 @@ def match_device(hw: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
 
 
 def evaluate_constraints(hw: dict[str, Any], match: dict[str, Any]) -> dict[str, Any]:
-    """Evaluate all safety constraints (60% battery, AC plugged in, UEFI, ESP, exact match)."""
+    """Evaluate all safety constraints (60% battery, AC plugged in, UEFI, ESP, exact match).
+
+    Hard security floors prevent a malformed or untrusted catalog from disabling AC
+    power enforcement or lowering the minimum battery threshold below 60%.
+    """
     device = match.get("device") or {}
     cfg = device.get("constraints") or {}
-    min_battery = int(cfg.get("minBatteryPercent", 60))
-    require_ac = bool(cfg.get("requireAcPower", True))
-    min_esp_mib = int(cfg.get("minEspFreeMiB", 160))
+    min_battery = max(60, int(cfg.get("minBatteryPercent", 60)))
+    require_ac = True
+    min_esp_mib = max(64, int(cfg.get("minEspFreeMiB", 160)))
 
     power = hw.get("power") or {}
     esp = hw.get("esp") or {}
@@ -730,7 +755,7 @@ def extract_embedded_7z(exe_path: Path, out_dir: Path) -> list[Path]:
     extract_dir.mkdir(parents=True, exist_ok=True)
     if shutil.which("bsdtar"):
         subprocess.run(
-            ["bsdtar", "-xf", str(archive_path), "-C", str(extract_dir)],
+            ["bsdtar", "--no-same-owner", "--no-same-permissions", "-xf", str(archive_path), "-C", str(extract_dir)],
             check=True,
             capture_output=True,
             text=True,
@@ -745,7 +770,16 @@ def extract_embedded_7z(exe_path: Path, out_dir: Path) -> list[Path]:
     else:
         raise RuntimeError("Neither bsdtar nor 7z is installed to unpack embedded 7z BIOS archive")
 
-    return sorted(p for p in extract_dir.rglob("*") if p.is_file())
+    resolved_root = extract_dir.resolve()
+    files: list[Path] = []
+    for p in sorted(extract_dir.rglob("*")):
+        if p.is_symlink():
+            raise ValueError(f"Refusing symlink inside BIOS archive: {p.name}")
+        if p.is_file():
+            if not p.resolve().is_relative_to(resolved_root):
+                raise ValueError(f"Extracted file escaped sandbox: {p}")
+            files.append(p)
+    return files
 
 
 def verify_fmp_capsule(cap_path: Path) -> dict[str, Any]:
@@ -830,9 +864,12 @@ def select_multifd_image(extracted_dir: Path, cpuid_hex: str) -> tuple[Path, dic
             f"Live CPUID 0x{live_cpuid:08X} does not match any [MULTI_FD] rule in platform.ini: {expected}"
         )
 
-    fd_path = extracted_dir / matched_rule["fileName"]
-    if not fd_path.is_file():
-        raise ValueError(f"Matched FD file missing from archive: {matched_rule['fileName']}")
+    safe_fd_name = _validate_safe_filename(matched_rule["fileName"], "MULTI_FD fileName")
+    fd_path = extracted_dir / safe_fd_name
+    if fd_path.is_symlink() or not fd_path.is_file():
+        raise ValueError(f"Matched FD file missing or unsafe in archive: {safe_fd_name}")
+    if not fd_path.resolve().is_relative_to(extracted_dir.resolve()):
+        raise ValueError(f"Matched FD path escaped extraction directory: {safe_fd_name}")
 
     # Structural verification of Insyde SecureFlash .fd (PE32+ + $_IFLASH_BIOSIMG + Authenticode cert)
     raw = fd_path.read_bytes()
@@ -1139,7 +1176,10 @@ def stage_bios_update(
     esp_mount = Path(hw["esp"]["mountPoint"])
     with tempfile.TemporaryDirectory(prefix="omarchy-bios-update-") as td:
         tmp = Path(td)
-        exe_file = tmp / latest["fileName"]
+        safe_exe_name = _validate_safe_filename(latest["fileName"], "BIOS fileName")
+        exe_file = tmp / safe_exe_name
+        if not exe_file.resolve().is_relative_to(tmp.resolve()):
+            raise ValueError("Resolved download destination escaped temporary directory")
         if local_exe_path is not None:
             shutil.copy2(local_exe_path, exe_file)
             if exe_file.stat().st_size != latest["sizeBytes"]:

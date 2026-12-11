@@ -103,6 +103,15 @@ class TestCatalogValidation(unittest.TestCase):
             with self.assertRaises(ValueError):
                 core.load_and_validate_catalog(p)
 
+    def test_rejects_filename_path_traversal(self):
+        cat = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+        cat["devices"]["0E53"]["latest"]["fileName"] = "../../etc/cron.d/pwn"
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "bad.json"
+            p.write_text(json.dumps(cat), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                core.load_and_validate_catalog(p)
+
     def test_ci_version_and_date_parsing(self):
         self.assertEqual(ci_cat.normalize_version("01.00.01"), "1.0.1")
         self.assertEqual(ci_cat.parse_version_tuple("1.26.0"), (1, 26, 0))
@@ -176,6 +185,22 @@ class TestPowerAndStorageConstraints(unittest.TestCase):
         self.assertFalse(c["canStage"])
         self.assertTrue(any("AC power" in b for b in c["blockers"]))
 
+    def test_catalog_cannot_weaken_60_percent_or_ac_power_floor(self):
+        hw = make_hw(ac_online=False, battery_percent=20)
+        m = core.match_device(hw, self.catalog)
+        # Attempt to weaken constraints via a crafted catalog entry
+        tampered = json.loads(json.dumps(m))
+        tampered["device"]["constraints"] = {
+            "minBatteryPercent": 0,
+            "requireAcPower": False,
+            "minEspFreeMiB": 1,
+        }
+        c = core.evaluate_constraints(hw, tampered)
+        self.assertFalse(c["canStage"])
+        self.assertEqual(c["minBatteryPercent"], 60)
+        self.assertTrue(c["requireAcPower"])
+        self.assertEqual(c["minEspFreeMiB"], 64)
+
     def test_requires_esp_free_space(self):
         hw = make_hw(ac_online=True, battery_percent=80, esp_free_mib=40)
         m = core.match_device(hw, self.catalog)
@@ -239,6 +264,23 @@ class TestPayloadStructuresAndDryRun(unittest.TestCase):
 
             with self.assertRaises(ValueError):
                 core.select_multifd_image(d, "00099999")  # Unmatched CPUID must fail closed
+
+            # Path traversal in platform.ini [MULTI_FD] must be rejected
+            (d / "platform.ini").write_text(
+                "[MULTI_FD]\nFD#01=CPUID,FFFFFFFF,000C06C3,../../evil.fd\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                core.select_multifd_image(d, "000C06C3")
+
+            # Symlinked .fd file must be rejected
+            (d / "platform.ini").write_text(
+                "[MULTI_FD]\nFD#01=CPUID,FFFFFFFF,000C06C3,link.fd\n",
+                encoding="utf-8",
+            )
+            (d / "link.fd").symlink_to(d / "DX13260PTL.fd")
+            with self.assertRaises(ValueError):
+                core.select_multifd_image(d, "000C06C3")
 
     def test_verify_fmp_capsule_and_wrap_header(self):
         with tempfile.TemporaryDirectory() as td:

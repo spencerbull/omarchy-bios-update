@@ -187,6 +187,9 @@ def cmd_refresh_catalog(args: argparse.Namespace) -> int:
         req = urllib.request.Request(url, headers={"User-Agent": core.USER_AGENT, "Accept": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=20) as resp:
+                final_parsed = urllib.parse.urlparse(resp.geturl())
+                if final_parsed.scheme != "https" or final_parsed.hostname not in ALLOWED_CATALOG_HOSTS:
+                    raise ValueError(f"Redirected to untrusted catalog host: {final_parsed.hostname}")
                 raw = resp.read(core.MAX_CATALOG_BYTES + 1)
             validated = _write_validated_cache(raw)
             print(

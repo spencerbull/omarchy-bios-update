@@ -2,12 +2,14 @@
 # Install or remove the privileged EFI stager and Polkit policy for spencerbull.bios-update.
 #
 # Usage:
-#   ./install-system.sh                                 Install (uses sudo if unprivileged, direct under pkexec)
-#   ./install-system.sh --json                          Install and print JSON status
-#   ./install-system.sh --install-and-stage -- [args]   Verify, install, then exec omarchy-bios-stage in one pkexec session
-#   ./install-system.sh --uninstall                     Remove installed system files
+#   ./install-system.sh              Install (uses sudo if unprivileged, direct under pkexec)
+#   ./install-system.sh --json       Install and print JSON status
+#   ./install-system.sh --uninstall  Remove installed system files
 #
-# Always verifies SHA256SUMS before installing root-owned files.
+# Security model:
+# - Copies payloads without dereferencing symlinks into a root-owned 0700 staging
+#   directory BEFORE verifying SHA256SUMS and installing, preventing TOCTOU swaps.
+# - Invokes all system utilities by absolute path with a fixed PATH.
 
 set -euo pipefail
 PATH=/usr/bin:/bin
@@ -26,8 +28,6 @@ LEGACY_POLICY=/usr/share/polkit-1/actions/spencerbull.dell-bios.policy
 
 JSON_MODE=0
 UNINSTALL=0
-INSTALL_AND_STAGE=0
-STAGE_ARGS=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -39,19 +39,9 @@ while [[ $# -gt 0 ]]; do
       UNINSTALL=1
       shift
       ;;
-    --install-and-stage)
-      INSTALL_AND_STAGE=1
-      JSON_MODE=1
-      shift
-      if [[ ${1:-} == "--" ]]; then
-        shift
-      fi
-      STAGE_ARGS=("$@")
-      break
-      ;;
     *)
       if [[ $JSON_MODE -eq 1 ]]; then
-        printf '{"ok":false,"error":"Unknown argument: %s"}\n' "$1"
+        printf '{"ok":false,"error":"Unknown argument"}\n'
       else
         echo "install-system.sh: unknown argument: $1" >&2
       fi
@@ -91,30 +81,46 @@ if [[ $UNINSTALL -eq 1 ]]; then
   exit 0
 fi
 
-[[ -f "$HERE/SHA256SUMS" ]] || fail "SHA256SUMS missing — refusing to install unverified files"
+[[ -f "$HERE/SHA256SUMS" && ! -L "$HERE/SHA256SUMS" ]] \
+  || fail "SHA256SUMS missing or symlink — refusing to install unverified files"
+
+# Stage into a private temp dir (no-dereference copy) before digest verification to prevent TOCTOU swaps
+STAGE_DIR=$(/usr/bin/mktemp -d /tmp/omarchy-bios-install.XXXXXX)
+cleanup() { /usr/bin/rm -rf "$STAGE_DIR"; }
+trap cleanup EXIT
+/usr/bin/chmod 0700 "$STAGE_DIR"
+
+/usr/bin/mkdir -p "$STAGE_DIR/scripts" "$STAGE_DIR/system"
+/usr/bin/cp --no-dereference "$HERE/SHA256SUMS" "$STAGE_DIR/SHA256SUMS" || fail "Failed to stage SHA256SUMS"
+/usr/bin/cp --no-dereference "$HERE/scripts/bios_update_core.py" "$STAGE_DIR/scripts/bios_update_core.py" || fail "Failed to stage bios_update_core.py"
+/usr/bin/cp --no-dereference "$HERE/system/omarchy-bios-stage" "$STAGE_DIR/system/omarchy-bios-stage" || fail "Failed to stage omarchy-bios-stage"
+/usr/bin/cp --no-dereference "$HERE/system/spencerbull.bios-update.policy" "$STAGE_DIR/system/spencerbull.bios-update.policy" || fail "Failed to stage polkit policy"
+
+for f in \
+  "$STAGE_DIR/SHA256SUMS" \
+  "$STAGE_DIR/scripts/bios_update_core.py" \
+  "$STAGE_DIR/system/omarchy-bios-stage" \
+  "$STAGE_DIR/system/spencerbull.bios-update.policy"; do
+  [[ -f "$f" && ! -L "$f" ]] || fail "Refusing symlink or non-regular file in staged payload"
+done
 
 if [[ $JSON_MODE -eq 1 ]]; then
-  (cd "$HERE" && /usr/bin/sha256sum -c SHA256SUMS >/dev/null 2>&1) \
+  (cd "$STAGE_DIR" && /usr/bin/sha256sum -c SHA256SUMS >/dev/null 2>&1) \
     || fail "SHA-256 verification failed for plugin system files"
 else
   echo "Verifying SHA-256 digests..."
-  (cd "$HERE" && /usr/bin/sha256sum -c SHA256SUMS) \
+  (cd "$STAGE_DIR" && /usr/bin/sha256sum -c SHA256SUMS) \
     || fail "SHA-256 verification failed for plugin system files"
 fi
 
 run_root /usr/bin/install -d -m 0755 -o root -g root "$LIB_DIR" || fail "Failed to create $LIB_DIR"
-run_root /usr/bin/install -m 0644 -o root -g root "$HERE/scripts/bios_update_core.py" "$LIB_DEST" || fail "Failed to install $LIB_DEST"
-run_root /usr/bin/install -m 0755 -o root -g root "$HERE/system/omarchy-bios-stage" "$BIN_DEST" || fail "Failed to install $BIN_DEST"
-run_root /usr/bin/install -m 0644 -o root -g root "$HERE/system/spencerbull.bios-update.policy" "$POLICY_DEST" || fail "Failed to install $POLICY_DEST"
+run_root /usr/bin/install -m 0644 -o root -g root "$STAGE_DIR/scripts/bios_update_core.py" "$LIB_DEST" || fail "Failed to install $LIB_DEST"
+run_root /usr/bin/install -m 0755 -o root -g root "$STAGE_DIR/system/omarchy-bios-stage" "$BIN_DEST" || fail "Failed to install $BIN_DEST"
+run_root /usr/bin/install -m 0644 -o root -g root "$STAGE_DIR/system/spencerbull.bios-update.policy" "$POLICY_DEST" || fail "Failed to install $POLICY_DEST"
 
 # Clean up legacy dell-bios paths if migrating from earlier install
 run_root /usr/bin/rm -f "$LEGACY_BIN" "$LEGACY_POLICY" "$LEGACY_LIB_DIR/dell_bios_core.py" 2>/dev/null || true
 run_root /usr/bin/rmdir "$LEGACY_LIB_DIR" 2>/dev/null || true
-
-if [[ $INSTALL_AND_STAGE -eq 1 ]]; then
-  [[ $EUID -eq 0 ]] || fail "--install-and-stage must run as root via pkexec"
-  exec "$BIN_DEST" "${STAGE_ARGS[@]}"
-fi
 
 if [[ $JSON_MODE -eq 1 ]]; then
   printf '{"ok":true,"action":"install","installed":["%s","%s","%s"]}\n' "$BIN_DEST" "$LIB_DEST" "$POLICY_DEST"

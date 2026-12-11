@@ -46,7 +46,8 @@ function sanitizePlainText(input, maxLen) {
 function isSafeDetailsUrl(url) {
   if (typeof url !== "string") return false;
   var trimmed = url.trim();
-  return /^https:\/\/((www\.)?dell\.com\/support\/|(pc)?support\.lenovo\.com\/|support\.hp\.com\/|(knowledgebase\.)?frame\.work\/|(www\.)?asus\.com\/)[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/.test(trimmed);
+  if (trimmed.indexOf("@") !== -1 || trimmed.indexOf("\\") !== -1) return false;
+  return /^https:\/\/((www\.)?dell\.com\/support\/|(pc)?support\.lenovo\.com\/|support\.hp\.com\/|(knowledgebase\.)?frame\.work\/|(www\.)?asus\.com\/)[A-Za-z0-9\-._~:/?#[\]!$&'()*+,;=%]+$/.test(trimmed);
 }
 
 function formatBytesMiB(bytes) {
