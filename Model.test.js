@@ -125,4 +125,8 @@ test("every strings.t() key in Panel.qml exists in i18n/en.json", () => {
     if (!(m[1] in en)) missing.push(m[1]);
   }
   assert.deepEqual(missing, [], "Missing i18n keys: " + missing.join(", "));
+  // Guard against required-property omission that breaks KeyboardPanel lazy loading
+  if (qml.includes("WheelScroll")) {
+    assert.match(qml, /WheelScroll\s*\{\s*flickable\s*:/, "WheelScroll requires flickable:");
+  }
 });

@@ -362,15 +362,20 @@ Panel {
       anchors.fill: parent
       implicitHeight: Math.max(column.implicitHeight, confirmDialog.opened ? Style.space(220) : 0)
 
-      Keys.onPressed: function(event) {
-        if (confirmDialog.opened && confirmDialog.handleKey(event)) {
-          event.accepted = true
+      onMoveRequested: function(dx, dy) {
+        if (confirmDialog.opened && (dx !== 0 || dy !== 0)) {
+          confirmDialog.selectedIndex = confirmDialog.selectedIndex === 0 ? 1 : 0
         }
       }
-
       onActivateRequested: {
-        if (confirmDialog.opened) return
-        if (root.vm.statusKind === "staged") {
+        if (confirmDialog.opened) {
+          if (confirmDialog.selectedIndex === 0) root.pendingConfirmAction = ""
+          else root.executeConfirmedAction()
+          return
+        }
+        if (root.vm.needsHelperInstall) {
+          root.runInstallHelper()
+        } else if (root.vm.statusKind === "staged") {
           root.pendingConfirmAction = "rebootNow"
         } else if (root.vm.canExecuteUpdate) {
           root.pendingConfirmAction = "stageReboot"
@@ -381,7 +386,11 @@ Panel {
         else root.close()
       }
       onTabRequested: function(direction) {
-        if (!confirmDialog.opened) root.switchPanel(direction)
+        if (confirmDialog.opened) {
+          confirmDialog.selectedIndex = confirmDialog.selectedIndex === 0 ? 1 : 0
+        } else {
+          root.switchPanel(direction)
+        }
       }
 
       Flickable {
@@ -390,10 +399,11 @@ Panel {
         contentWidth: width
         contentHeight: column.implicitHeight
         clip: true
+        flickableDirection: Flickable.VerticalFlick
         interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
 
-        WheelScroll { target: scroller }
+        WheelScroll { flickable: scroller }
 
         Column {
           id: column
