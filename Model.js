@@ -17,7 +17,8 @@ var GLYPHS = {
   download: "󰇚",
   shieldCheck: "󰕥",
   shieldAlert: "󰻌",
-  openExternal: "󰏌"
+  openExternal: "󰏌",
+  battery: "󰁿"
 };
 
 var MAX_TEXT_LEN = 180;
@@ -94,6 +95,8 @@ function deriveViewModel(rawStatus, previewState) {
       updateAvailable: false,
       matched: false,
       canStage: false,
+      canExecuteUpdate: false,
+      needsHelperInstall: false,
       handoffReady: false,
       handoffStrategy: "",
       handoffTarget: "",
@@ -102,11 +105,12 @@ function deriveViewModel(rawStatus, previewState) {
       helperStatus: "ready",
       canSelfInstall: false,
       missingTools: "",
-      setupSummary: "",
       acOnline: false,
       batteryPresent: false,
       batteryPercent: 0,
       minBatteryPercent: 60,
+      powerReady: false,
+      nonPowerBlocker: "",
       checks: [],
       blockers: [],
       staged: null,
@@ -138,6 +142,8 @@ function deriveViewModel(rawStatus, previewState) {
       updateAvailable: false,
       matched: false,
       canStage: false,
+      canExecuteUpdate: false,
+      needsHelperInstall: false,
       handoffReady: false,
       handoffStrategy: "",
       handoffTarget: "",
@@ -146,11 +152,12 @@ function deriveViewModel(rawStatus, previewState) {
       helperStatus: "ready",
       canSelfInstall: false,
       missingTools: "",
-      setupSummary: "",
       acOnline: false,
       batteryPresent: false,
       batteryPercent: 0,
       minBatteryPercent: 60,
+      powerReady: false,
+      nonPowerBlocker: "",
       checks: [],
       blockers: [],
       staged: null,
@@ -168,6 +175,7 @@ function deriveViewModel(rawStatus, previewState) {
   var catalog = data.catalog || {};
   var staged = data.staged && typeof data.staged === "object" ? data.staged : null;
   var setup = data.setup && typeof data.setup === "object" ? data.setup : null;
+
   var helperInstalled = setup ? !!setup.installed : !!data.helperInstalled;
   var helperStatus = setup && setup.status
     ? sanitizePlainText(setup.status, 24)
@@ -176,12 +184,13 @@ function deriveViewModel(rawStatus, previewState) {
   var missingTools = setup && Array.isArray(setup.missingTools)
     ? sanitizePlainText(setup.missingTools.join(", "), 120)
     : "";
-  var setupSummary = setup && setup.summary ? sanitizePlainText(setup.summary, 160) : "";
 
   var matched = !!match.matched && !!device;
   var updateAvailable = matched && !!match.updateAvailable;
   var canStage = !!constraints.canStage;
   var handoffReady = !!handoff.ready;
+  var helperCanRun = helperInstalled || (canSelfInstall && (helperStatus === "missing" || helperStatus === "outdated"));
+  var canExecuteUpdate = matched && updateAvailable && canStage && handoffReady && helperCanRun;
 
   var statusKind = "unsupported";
   if (staged) {
@@ -190,7 +199,7 @@ function deriveViewModel(rawStatus, previewState) {
     statusKind = "unsupported";
   } else if (!updateAvailable) {
     statusKind = "up_to_date";
-  } else if (!canStage || !handoffReady) {
+  } else if (!canExecuteUpdate) {
     statusKind = "blocked";
   } else {
     statusKind = "update_available";
@@ -208,21 +217,30 @@ function deriveViewModel(rawStatus, previewState) {
   } else if (statusKind === "blocked") {
     barIcon = GLYPHS.update;
     barUrgent = true;
-  } else if (statusKind === "up_to_date") {
-    barIcon = GLYPHS.chip;
   }
 
   var rawChecks = Array.isArray(constraints.checks) ? constraints.checks : [];
   var checks = [];
+  var nonPowerBlocker = "";
   for (var i = 0; i < Math.min(rawChecks.length, MAX_CHECKS); i++) {
     var c = rawChecks[i] || {};
-    checks.push({
+    var checkItem = {
       id: sanitizePlainText(c.id || "", 40),
       ok: !!c.ok,
       blocking: c.blocking !== false,
       label: sanitizePlainText(c.label || "", 80),
       detail: sanitizePlainText(c.detail || "", 140)
-    });
+    };
+    checks.push(checkItem);
+    if (!checkItem.ok && checkItem.blocking && checkItem.id !== "ac_power" && checkItem.id !== "battery_level" && nonPowerBlocker === "") {
+      nonPowerBlocker = checkItem.detail || checkItem.label;
+    }
+  }
+  if (matched && !handoffReady && handoff.reason && nonPowerBlocker === "") {
+    nonPowerBlocker = sanitizePlainText(handoff.reason, 180);
+  }
+  if (matched && helperStatus === "missing_deps" && missingTools && nonPowerBlocker === "") {
+    nonPowerBlocker = "Missing required tool(s): " + missingTools;
   }
 
   var rawBlockers = Array.isArray(constraints.blockers) ? constraints.blockers : [];
@@ -233,6 +251,12 @@ function deriveViewModel(rawStatus, previewState) {
   if (matched && !handoffReady && handoff.reason) {
     blockers.push(sanitizePlainText(handoff.reason, 160));
   }
+
+  var acOnline = !!power.acOnline;
+  var batteryPresent = !!power.batteryPresent;
+  var batteryPercent = power.batteryPercent !== null && power.batteryPercent !== undefined ? clampPercent(power.batteryPercent) : 0;
+  var minBatteryPercent = Number(constraints.minBatteryPercent) || 60;
+  var powerReady = acOnline && (!batteryPresent || batteryPercent >= minBatteryPercent);
 
   var safeDetailsUrl = isSafeDellDetailsUrl(latest.detailsUrl) ? latest.detailsUrl.trim() : "";
 
@@ -259,6 +283,8 @@ function deriveViewModel(rawStatus, previewState) {
     updateAvailable: updateAvailable,
     matched: matched,
     canStage: canStage,
+    canExecuteUpdate: canExecuteUpdate,
+    needsHelperInstall: !helperInstalled && canSelfInstall && (helperStatus === "missing" || helperStatus === "outdated"),
     handoffReady: handoffReady,
     handoffStrategy: sanitizePlainText(handoff.strategy || "", 48),
     handoffTarget: sanitizePlainText(handoff.targetPath || "", 120),
@@ -267,11 +293,12 @@ function deriveViewModel(rawStatus, previewState) {
     helperStatus: helperStatus,
     canSelfInstall: canSelfInstall,
     missingTools: missingTools,
-    setupSummary: setupSummary,
-    acOnline: !!power.acOnline,
-    batteryPresent: !!power.batteryPresent,
-    batteryPercent: power.batteryPercent !== null && power.batteryPercent !== undefined ? clampPercent(power.batteryPercent) : 0,
-    minBatteryPercent: Number(constraints.minBatteryPercent) || 60,
+    acOnline: acOnline,
+    batteryPresent: batteryPresent,
+    batteryPercent: batteryPercent,
+    minBatteryPercent: minBatteryPercent,
+    powerReady: powerReady,
+    nonPowerBlocker: nonPowerBlocker,
     checks: checks,
     blockers: blockers,
     staged: staged ? {
@@ -304,26 +331,17 @@ function buildTooltip(vm, t) {
   return sanitizePlainText(raw, 200);
 }
 
+// Primary interactive actions for keyboard navigation.
 function availableActions(vm) {
   var actions = [];
-  if (vm.matched && vm.canSelfInstall && vm.helperStatus === "missing") {
-    actions.push("setupHelper");
-  } else if (vm.matched && vm.canSelfInstall && vm.helperStatus === "outdated") {
-    actions.push("updateHelper");
-  }
-
   if (vm.statusKind === "staged") {
     actions.push("rebootNow");
-    if (vm.helperInstalled) actions.push("clearStaged");
-  } else if (vm.statusKind === "update_available") {
-    if (vm.helperInstalled) {
+    actions.push("clearStaged");
+  } else if (vm.matched && vm.updateAvailable) {
+    if (vm.canExecuteUpdate) {
       actions.push("stageReboot");
       actions.push("stageOnly");
-    } else {
-      actions.push("dryRun");
     }
-  } else if (vm.statusKind === "blocked" && vm.matched) {
-    actions.push("dryRun");
   }
   if (vm.detailsUrl) {
     actions.push("releaseNotes");
@@ -354,7 +372,7 @@ function buildPreviewPayload(kind) {
       sysVendor: "Dell Inc.",
       productName: "XPS 13 DX13260",
       systemId: "0E53",
-      biosVersion: "1.3.0",
+      biosVersion: "1.5.2",
       biosDate: "06/30/2026",
       arch: "x86_64",
       cpuidEax: "000C06C3",
@@ -436,19 +454,7 @@ function buildPreviewPayload(kind) {
       outdatedFiles: [],
       missingTools: [],
       canSelfInstall: true,
-      summary: "One-time administrator setup is required to enable EFI BIOS staging."
-    };
-  } else if (kind === "outdated_helper") {
-    base.helperInstalled = false;
-    base.setup = {
-      status: "outdated",
-      installed: false,
-      needsUpdate: true,
-      missingFiles: [],
-      outdatedFiles: ["/usr/local/bin/dell-bios-stage"],
-      missingTools: [],
-      canSelfInstall: true,
-      summary: "Installed BIOS flasher is older than this plugin version and needs a quick update."
+      summary: "One-time administrator setup will run automatically when updating."
     };
   } else if (kind === "blocked") {
     base.hardware.power.acOnline = false;
@@ -504,7 +510,6 @@ function buildPreviewPayload(kind) {
   return base;
 }
 
-// Node.js CommonJS export when running Model.test.js outside QML
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     GLYPHS: GLYPHS,

@@ -48,7 +48,7 @@ A native Omarchy shell bar plugin and CI-maintained catalog for updating Dell la
    ```bash
    omarchy plugin add git@github.com:spencerbull/omarchy-dell-bios.git --enable
    ```
-2. Open the **Dell BIOS** panel from the bar. If the privileged EFI stager or Polkit policy is not installed yet (or is outdated after a plugin update), click **Set up BIOS flasher** (or **Update BIOS flasher**) directly inside the panel to verify `SHA256SUMS` and install via Omarchy's native Polkit prompt — no terminal needed.
+2. Open the **Dell BIOS** widget in the bar and click **Update BIOS to X.Y.Z & Reboot**. On the first update (or after a plugin update), the single Polkit prompt automatically verifies `SHA256SUMS`, installs the root-owned stager + Polkit policy, and stages the BIOS — no terminal setup required.
 
 *(Optional CLI fallback: `./install-system.sh` / `./install-system.sh --uninstall`.)*
 

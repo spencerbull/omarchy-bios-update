@@ -79,9 +79,10 @@ test("deriveViewModel produces accurate states across all preview scenarios", ()
   const blocked = Model.deriveViewModel(null, "blocked");
   assert.equal(blocked.statusKind, "blocked");
   assert.equal(blocked.barUrgent, true);
+  assert.equal(blocked.canExecuteUpdate, false);
   assert.equal(blocked.batteryPercent, 42);
   assert.equal(blocked.acOnline, false);
-  assert.deepEqual(Array.from(Model.availableActions(blocked)), ["dryRun", "releaseNotes", "refresh"]);
+  assert.deepEqual(Array.from(Model.availableActions(blocked)), ["releaseNotes", "refresh"]);
 
   const upToDate = Model.deriveViewModel(null, "up_to_date");
   assert.equal(upToDate.statusKind, "up_to_date");
@@ -97,21 +98,17 @@ test("deriveViewModel produces accurate states across all preview scenarios", ()
   assert.equal(spark.systemId, "0D8E");
   assert.equal(spark.latestVersion, "1.3.1");
 
+  // Even before the helper is installed, canExecuteUpdate is true so one click
+  // installs + stages in a single Polkit prompt (no separate setup step!)
   const needsSetup = Model.deriveViewModel(null, "needs_setup");
   assert.equal(needsSetup.helperStatus, "missing");
   assert.equal(needsSetup.helperInstalled, false);
   assert.equal(needsSetup.canSelfInstall, true);
+  assert.equal(needsSetup.canExecuteUpdate, true);
+  assert.equal(needsSetup.needsHelperInstall, true);
   assert.deepEqual(
     Array.from(Model.availableActions(needsSetup)),
-    ["setupHelper", "dryRun", "releaseNotes", "refresh"]
-  );
-
-  const outdated = Model.deriveViewModel(null, "outdated_helper");
-  assert.equal(outdated.helperStatus, "outdated");
-  assert.equal(outdated.helperInstalled, false);
-  assert.deepEqual(
-    Array.from(Model.availableActions(outdated)),
-    ["updateHelper", "dryRun", "releaseNotes", "refresh"]
+    ["stageReboot", "stageOnly", "releaseNotes", "refresh"]
   );
 });
 
