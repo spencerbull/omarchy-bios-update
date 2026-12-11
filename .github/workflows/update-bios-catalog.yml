@@ -1,0 +1,46 @@
+name: Update Dell BIOS Catalog
+
+on:
+  schedule:
+    # Run daily at 06:15 UTC after Dell publishes CatalogIndexPC updates
+    - cron: "15 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install CAB extractor
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libarchive-tools
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch latest Dell BIOS catalog entries
+        run: python3 ci/update_catalog.py --check-urls
+
+      - name: Validate generated catalog and run tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Commit updated BIOS catalog
+        run: |
+          if git diff --quiet config/bios-catalog.json; then
+            echo "No BIOS catalog updates detected."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          CATALOG_VER=$(python3 -c 'import json; print(json.load(open("config/bios-catalog.json"))["catalogVersion"])')
+          git add config/bios-catalog.json
+          git commit -m "chore(catalog): sync Dell BIOS catalog (${CATALOG_VER})"
+          git push

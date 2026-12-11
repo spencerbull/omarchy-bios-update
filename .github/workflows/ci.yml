@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Python test suite
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Run QML Model JS tests
+        run: node --test Model.test.js
+
+      - name: Validate manifest and catalog JSON
+        run: |
+          python3 - <<'EOF'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("manifest.json").read_text())
+          assert manifest["schemaVersion"] == 1
+          assert manifest["id"] == "spencerbull.dell-bios"
+          catalog = json.loads(Path("config/bios-catalog.json").read_text())
+          assert catalog["schemaVersion"] == 1
+          assert len(catalog["devices"]) >= 2
+          i18n = json.loads(Path("i18n/en.json").read_text())
+          assert len(i18n) > 10
+          print("All JSON manifests valid.")
+          EOF

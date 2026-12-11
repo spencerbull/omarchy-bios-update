@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "spencerbull.dell-bios",
+  "name": "Dell BIOS",
+  "version": "1.0.0",
+  "author": "spencerbull",
+  "license": "MIT",
+  "description": "Checks and safely stages official Dell BIOS updates for non-LVFS laptops (XPS 13, XPS 16 Creator Edition) with strict device matching, SHA-256 verification, and 60% battery + AC power guards.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Dell BIOS",
+    "description": "Check for non-LVFS Dell BIOS updates and stage verified UEFI capsules to the EFI partition.",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "showWhenUpToDate": true,
+      "catalogUrl": ""
+    },
+    "schema": [
+      {
+        "key": "showWhenUpToDate",
+        "type": "boolean",
+        "label": "Show icon in bar when BIOS is up to date"
+      },
+      {
+        "key": "catalogUrl",
+        "type": "string",
+        "label": "Optional HTTPS URL for remote bios-catalog.json"
+      }
+    ]
+  }
+}

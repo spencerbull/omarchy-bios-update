@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Unprivileged status, catalog refresh, and dry-run CLI for spencerbull.dell-bios.
+
+Invoked by Panel.qml via Quickshell Process. Always prints a single JSON object
+on stdout and never mutates ESP, NVRAM, or system state.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import sys
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+PLUGIN_DIR = SCRIPT_DIR.parent
+sys.path.insert(0, str(SCRIPT_DIR))
+
+import dell_bios_core as core  # noqa: E402
+
+CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "omarchy-dell-bios"
+CACHED_CATALOG = CACHE_DIR / "bios-catalog.json"
+BUNDLED_CATALOG = PLUGIN_DIR / "config" / "bios-catalog.json"
+ALLOWED_CATALOG_HOSTS = {"raw.githubusercontent.com", "api.github.com"}
+
+
+def resolve_active_catalog(explicit: Path | None = None) -> tuple[Path, str]:
+    if explicit is not None:
+        return explicit, "explicit"
+    if CACHED_CATALOG.is_file():
+        try:
+            cached = core.load_and_validate_catalog(CACHED_CATALOG)
+            bundled = core.load_and_validate_catalog(BUNDLED_CATALOG)
+            if (cached.get("catalogVersion") or "") >= (bundled.get("catalogVersion") or ""):
+                return CACHED_CATALOG, "cached"
+        except Exception:
+            pass
+    return BUNDLED_CATALOG, "bundled"
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    catalog_path, catalog_source = resolve_active_catalog(args.catalog)
+    catalog = core.load_and_validate_catalog(catalog_path)
+    hw = core.detect_hardware()
+    match = core.match_device(hw, catalog)
+    constraints = core.evaluate_constraints(hw, match)
+    handoff = (
+        core.determine_handoff_strategy(hw, match["device"])
+        if match["matched"]
+        else {"strategy": "none", "targetPath": "", "trigger": "", "ready": False, "reason": match["message"]}
+    )
+    staged = core.read_staged_receipt()
+    # If staged version is already running, treat as completed rather than pending
+    if staged and staged.get("targetVersion") == hw.get("biosVersion"):
+        staged = None
+
+    helper_installed = Path("/usr/local/bin/dell-bios-stage").is_file() and (
+        Path("/usr/share/polkit-1/actions/spencerbull.dell-bios.policy").is_file()
+    )
+
+    payload = {
+        "ok": True,
+        "catalog": {
+            "source": catalog_source,
+            "path": str(catalog_path),
+            "version": catalog.get("catalogVersion", ""),
+            "creationDateTime": catalog.get("catalogCreationDateTime", ""),
+            "deviceCount": len(catalog.get("devices") or {}),
+        },
+        "hardware": hw,
+        "match": match,
+        "constraints": constraints,
+        "handoff": handoff,
+        "staged": staged,
+        "helperInstalled": helper_installed,
+        "pkexecAvailable": bool(shutil.which("pkexec")),
+    }
+    print(json.dumps(payload))
+    return 0
+
+
+def cmd_refresh_catalog(args: argparse.Namespace) -> int:
+    url = (args.url or "").strip()
+    if not url:
+        print(json.dumps({"ok": False, "error": "No remote catalog URL configured"}))
+        return 1
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_CATALOG_HOSTS:
+        print(json.dumps({"ok": False, "error": f"Catalog URL must use HTTPS on {sorted(ALLOWED_CATALOG_HOSTS)}"}))
+        return 1
+
+    req = urllib.request.Request(url, headers={"User-Agent": core.USER_AGENT, "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw = resp.read(core.MAX_CATALOG_BYTES + 1)
+            if len(raw) > core.MAX_CATALOG_BYTES:
+                raise ValueError("Remote catalog exceeds 512 KiB limit")
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = CACHED_CATALOG.with_suffix(".tmp")
+        tmp.write_bytes(raw)
+        validated = core.load_and_validate_catalog(tmp)
+        os.replace(tmp, CACHED_CATALOG)
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "catalogVersion": validated.get("catalogVersion", ""),
+                    "deviceCount": len(validated.get("devices") or {}),
+                }
+            )
+        )
+        return 0
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}))
+        return 1
+
+
+def cmd_dry_run(args: argparse.Namespace) -> int:
+    catalog_path, _ = resolve_active_catalog(args.catalog)
+    try:
+        result = core.stage_bios_update(
+            catalog_path=catalog_path,
+            dry_run=True,
+            reboot=False,
+            allow_reinstall=args.allow_reinstall,
+        )
+        print(json.dumps(result))
+        return 0
+    except Exception as exc:
+        print(json.dumps({"ok": False, "staged": False, "error": str(exc)}))
+        return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Omarchy Dell BIOS unprivileged status helper")
+    parser.add_argument("--catalog", type=Path, default=None, help="Explicit bios-catalog.json path")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("status", help="Inspect hardware, catalog match, and constraints")
+
+    p_ref = sub.add_parser("refresh-catalog", help="Fetch updated bios-catalog.json from HTTPS URL")
+    p_ref.add_argument("--url", required=True, help="HTTPS raw GitHub URL for bios-catalog.json")
+
+    p_dry = sub.add_parser("dry-run", help="Simulate preflight and staging plan without modifying disk/NVRAM")
+    p_dry.add_argument("--allow-reinstall", action="store_true")
+
+    args = parser.parse_args(argv)
+    if args.cmd == "status":
+        return cmd_status(args)
+    if args.cmd == "refresh-catalog":
+        return cmd_refresh_catalog(args)
+    if args.cmd == "dry-run":
+        return cmd_dry_run(args)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

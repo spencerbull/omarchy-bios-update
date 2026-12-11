@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "catalogIndexUrl": "https://downloads.dell.com/catalog/CatalogIndexPC.cab",
+  "defaultConstraints": {
+    "minBatteryPercent": 60,
+    "requireAcPower": true,
+    "minEspFreeMiB": 160
+  },
+  "devices": [
+    {
+      "systemId": "0E53",
+      "marketingName": "Dell XPS 13 (DX13260)",
+      "family": "XPS 13",
+      "expectedProductNames": [
+        "XPS 13 DX13260"
+      ],
+      "arch": "x86_64",
+      "flashMethod": "insyde-multifd-efi",
+      "lvfsStatus": "unavailable",
+      "constraints": {
+        "minBatteryPercent": 60,
+        "requireAcPower": true,
+        "minEspFreeMiB": 160
+      },
+      "notes": "Insyde H2OFFT multi-FD package (Panther Lake / Wildcat Lake selected strictly by live CPUID)."
+    },
+    {
+      "systemId": "0E54",
+      "marketingName": "Dell XPS 13 (DX13260)",
+      "family": "XPS 13",
+      "expectedProductNames": [
+        "XPS 13 DX13260"
+      ],
+      "arch": "x86_64",
+      "flashMethod": "insyde-multifd-efi",
+      "lvfsStatus": "unavailable",
+      "constraints": {
+        "minBatteryPercent": 60,
+        "requireAcPower": true,
+        "minEspFreeMiB": 160
+      },
+      "notes": "Insyde H2OFFT multi-FD package (Panther Lake / Wildcat Lake selected strictly by live CPUID)."
+    },
+    {
+      "systemId": "0D8E",
+      "marketingName": "Dell XPS 16 Creator Edition (DX16263 · Spark)",
+      "family": "XPS 16 Creator Edition",
+      "expectedProductNames": [
+        "XPS 16 DX16263"
+      ],
+      "arch": "aarch64",
+      "flashMethod": "uefi-capsule-on-disk",
+      "lvfsStatus": "unavailable",
+      "constraints": {
+        "minBatteryPercent": 60,
+        "requireAcPower": true,
+        "minEspFreeMiB": 256
+      },
+      "notes": "NVIDIA RTX Spark (Spark Lite) ARM64 platform. Insyde 7z SFX containing signed UEFI FMP Full.cap staged to EFI/UpdateCapsule with OsIndications."
+    },
+    {
+      "systemId": "0CC9",
+      "marketingName": "Dell XPS 13 (9350)",
+      "family": "XPS 13",
+      "expectedProductNames": [
+        "XPS 13 9350"
+      ],
+      "arch": "x86_64",
+      "flashMethod": "dell-pfs-capsule",
+      "lvfsStatus": "fallback",
+      "constraints": {
+        "minBatteryPercent": 60,
+        "requireAcPower": true,
+        "minEspFreeMiB": 128
+      },
+      "notes": "Dell PFS executable wrapped in UEFI Capsule header using live ESRT System Firmware GUID."
+    },
+    {
+      "systemId": "0DAB",
+      "marketingName": "Dell XPS 13 (9350)",
+      "family": "XPS 13",
+      "expectedProductNames": [
+        "XPS 13 9350"
+      ],
+      "arch": "x86_64",
+      "flashMethod": "dell-pfs-capsule",
+      "lvfsStatus": "fallback",
+      "constraints": {
+        "minBatteryPercent": 60,
+        "requireAcPower": true,
+        "minEspFreeMiB": 128
+      },
+      "notes": "Dell PFS executable wrapped in UEFI Capsule header using live ESRT System Firmware GUID."
+    },
+    {
+      "systemId": "0C69",
+      "marketingName": "Dell XPS 13 (9345)",
+      "family": "XPS 13",
+      "expectedProductNames": [
+        "XPS 13 9345"
+      ],
+      "arch": "aarch64",
+      "flashMethod": "dell-pfs-capsule",
+      "lvfsStatus": "unavailable",
+      "constraints": {
+        "minBatteryPercent": 60,
+        "requireAcPower": true,
+        "minEspFreeMiB": 128
+      },
+      "notes": "ARM64 Snapdragon XPS 13; Dell PFS executable wrapped in UEFI Capsule header using live ESRT GUID."
+    },
+    {
+      "systemId": "0C87",
+      "marketingName": "Dell XPS 13 (9340)",
+      "family": "XPS 13",
+      "expectedProductNames": [
+        "XPS 13 9340"
+      ],
+      "arch": "x86_64",
+      "flashMethod": "dell-pfs-capsule",
+      "lvfsStatus": "fallback",
+      "constraints": {
+        "minBatteryPercent": 60,
+        "requireAcPower": true,
+        "minEspFreeMiB": 128
+      },
+      "notes": "Dell PFS executable wrapped in UEFI Capsule header using live ESRT System Firmware GUID."
+    },
+    {
+      "systemId": "0DBA",
+      "marketingName": "Dell XPS 16 (DA16260)",
+      "family": "XPS 16",
+      "expectedProductNames": [
+        "XPS 16 DA16260"
+      ],
+      "arch": "x86_64",
+      "flashMethod": "dell-pfs-capsule",
+      "lvfsStatus": "fallback",
+      "constraints": {
+        "minBatteryPercent": 60,
+        "requireAcPower": true,
+        "minEspFreeMiB": 128
+      },
+      "notes": "Dell PFS executable wrapped in UEFI Capsule header using live ESRT System Firmware GUID."
+    }
+  ]
+}
