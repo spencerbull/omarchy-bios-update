@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.12.09",
-  "catalogCreationDateTime": "2026-12-09T05:53:04-06:00",
+  "catalogVersion": "2026.12.11",
+  "catalogCreationDateTime": "2026-12-11T08:26:13-06:00",
   "sources": {
     "dell": {
       "name": "Dell CatalogIndexPC",
       "url": "https://downloads.dell.com/catalog/CatalogIndexPC.cab",
-      "version": "2026.12.09",
-      "creationDateTime": "2026-12-09T05:53:04-06:00"
+      "version": "2026.12.11",
+      "creationDateTime": "2026-12-11T08:26:13-06:00"
     }
   },
   "devices": {
@@ -32,7 +32,7 @@
         "minEspFreeMiB": 128
       },
       "notes": "ARM64 Snapdragon XPS 13; Dell PFS executable wrapped in UEFI Capsule header using live ESRT GUID.",
-      "modelCatalogVersion": "2026.12.06",
+      "modelCatalogVersion": "2026.12.09",
       "latest": {
         "version": "2.14.0",
         "vendorRelease": "2.14.0",
@@ -248,7 +248,7 @@
         "minEspFreeMiB": 160
       },
       "notes": "Insyde H2OFFT multi-FD package (Panther Lake / Wildcat Lake selected strictly by live CPUID).",
-      "modelCatalogVersion": "2026.12.06",
+      "modelCatalogVersion": "2026.12.09",
       "latest": {
         "version": "1.6.0",
         "vendorRelease": "A06",
@@ -284,7 +284,7 @@
         "minEspFreeMiB": 160
       },
       "notes": "Insyde H2OFFT multi-FD package (Panther Lake / Wildcat Lake selected strictly by live CPUID).",
-      "modelCatalogVersion": "2026.12.06",
+      "modelCatalogVersion": "2026.12.09",
       "latest": {
         "version": "1.6.0",
         "vendorRelease": "A06",
