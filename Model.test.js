@@ -129,8 +129,7 @@ test("every strings.t() key in Panel.qml exists in i18n/en.json", () => {
     if (!(m[1] in en)) missing.push(m[1]);
   }
   assert.deepEqual(missing, [], "Missing i18n keys: " + missing.join(", "));
-  // Guard against required-property omission that breaks KeyboardPanel lazy loading
-  if (qml.includes("WheelScroll")) {
-    assert.match(qml, /WheelScroll\s*\{\s*flickable\s*:/, "WheelScroll requires flickable:");
-  }
+  // Guard against newer Omarchy-only QML types/props that break older Omarchy releases
+  assert.ok(!qml.includes("WheelScroll"), "Avoid WheelScroll for compatibility with older Omarchy shells");
+  assert.ok(!/\byielding\s*:/.test(qml), "Bind KeyboardPanel.yielding dynamically via ('yielding' in panel) for compatibility");
 });

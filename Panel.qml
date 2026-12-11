@@ -18,6 +18,7 @@ Panel {
 
   property var rawStatus: null
   property bool busy: false
+  onBusyChanged: if ("yielding" in panel) panel.yielding = busy
   property string busyKind: ""
   property bool detailsExpanded: false
   property string actionMessage: ""
@@ -356,7 +357,6 @@ Panel {
     owner: root
     bar: root.bar
     open: root.opened
-    yielding: root.busy
     focusTarget: panel.loadedContent
     contentWidth: panel.fittedContentWidth(Style.space(380))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
@@ -406,8 +406,6 @@ Panel {
         flickableDirection: Flickable.VerticalFlick
         interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
-
-        WheelScroll { flickable: scroller }
 
         Column {
           id: column

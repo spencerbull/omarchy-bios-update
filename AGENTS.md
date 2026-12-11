@@ -38,7 +38,7 @@ This file guides AI coding agents (Claude, Codex, Gemini, Antigravity, etc.) con
 5. **Omarchy Plugin UI Safety:**
    - Every QML `Text` element must set `textFormat: Text.PlainText`.
    - Any dynamic text sent to tooltips or notifications must pass through `Model.sanitizePlainText(...)`.
-   - Always pass required properties to `qs.Ui` components (e.g. `WheelScroll { flickable: scroller }`, `PanelHero { iconComponent: Component { ... } }`).
+   - Always pass required properties to `qs.Ui` components (e.g. `PanelHero { iconComponent: Component { ... } }`) and avoid newer-only shell helpers like `WheelScroll` or static `KeyboardPanel { yielding: ... }` bindings so the plugin works across Omarchy releases.
 6. **Keep `SHA256SUMS` In Sync:** Whenever `scripts/bios_update_core.py`, `system/omarchy-bios-stage`, or `system/spencerbull.bios-update.policy` changes, regenerate `SHA256SUMS`:
    ```bash
    sha256sum scripts/bios_update_core.py system/omarchy-bios-stage system/spencerbull.bios-update.policy > SHA256SUMS
