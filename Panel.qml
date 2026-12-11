@@ -360,7 +360,7 @@ Panel {
     content: PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
-      implicitHeight: Math.max(column.implicitHeight, confirmDialog.opened ? Style.space(220) : 0)
+      implicitHeight: Math.max(column.implicitHeight, confirmDialog.opened ? Style.space(260) : 0)
 
       onMoveRequested: function(dx, dy) {
         if (confirmDialog.opened && (dx !== 0 || dy !== 0)) {
@@ -1025,9 +1025,12 @@ Panel {
         opened: root.pendingConfirmAction !== ""
         message: root.confirmMessageFor(root.pendingConfirmAction)
         cancelText: strings.t("confirm.cancel")
-        confirmText: root.pendingConfirmAction === "stageReboot"
-          ? strings.t("confirm.proceed")
-          : strings.t("confirm.confirm")
+        confirmText: {
+          if (root.pendingConfirmAction === "stageReboot") return strings.t("confirm.update")
+          if (root.pendingConfirmAction === "stageOnly") return strings.t("confirm.stage")
+          if (root.pendingConfirmAction === "rebootNow") return strings.t("confirm.reboot")
+          return strings.t("confirm.remove")
+        }
         background: Commons.Color.popups.background
         foreground: root.foreground
         selectedText: root.accent
