@@ -1,6 +1,6 @@
 .pragma library
 
-// Pure JS state model and UI safety helpers for spencerbull.dell-bios.
+// Pure JS state model and UI safety helpers for spencerbull.bios-update.
 // Importable in QML (`import "Model.js" as Model`) and testable in Node.js.
 
 var GLYPHS = {
@@ -43,10 +43,10 @@ function sanitizePlainText(input, maxLen) {
   return text;
 }
 
-function isSafeDellDetailsUrl(url) {
+function isSafeDetailsUrl(url) {
   if (typeof url !== "string") return false;
   var trimmed = url.trim();
-  return /^https:\/\/(www\.)?dell\.com\/support\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/.test(trimmed);
+  return /^https:\/\/((www\.)?dell\.com\/support\/|(pc)?support\.lenovo\.com\/|support\.hp\.com\/|(knowledgebase\.)?frame\.work\/|(www\.)?asus\.com\/)[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/.test(trimmed);
 }
 
 function formatBytesMiB(bytes) {
@@ -77,7 +77,7 @@ function deriveViewModel(rawStatus, previewState) {
       barIcon: GLYPHS.chip,
       barActive: false,
       barUrgent: false,
-      deviceName: "Dell BIOS",
+      deviceName: "BIOS Update",
       systemId: "",
       productName: "",
       currentVersion: "—",
@@ -124,7 +124,7 @@ function deriveViewModel(rawStatus, previewState) {
       barIcon: GLYPHS.alert,
       barActive: false,
       barUrgent: true,
-      deviceName: "Dell BIOS",
+      deviceName: "BIOS Update",
       systemId: "",
       productName: "",
       currentVersion: "—",
@@ -258,14 +258,14 @@ function deriveViewModel(rawStatus, previewState) {
   var minBatteryPercent = Number(constraints.minBatteryPercent) || 60;
   var powerReady = acOnline && (!batteryPresent || batteryPercent >= minBatteryPercent);
 
-  var safeDetailsUrl = isSafeDellDetailsUrl(latest.detailsUrl) ? latest.detailsUrl.trim() : "";
+  var safeDetailsUrl = isSafeDetailsUrl(latest.detailsUrl) ? latest.detailsUrl.trim() : "";
 
   return {
     statusKind: statusKind,
     barIcon: barIcon,
     barActive: barActive,
     barUrgent: barUrgent,
-    deviceName: sanitizePlainText((device && device.marketingName) || hw.productName || "Dell BIOS", 80),
+    deviceName: sanitizePlainText((device && device.marketingName) || hw.productName || "BIOS Update", 80),
     systemId: sanitizePlainText(hw.systemId || "", 12),
     productName: sanitizePlainText(hw.productName || "Unknown", 80),
     currentVersion: sanitizePlainText(hw.biosVersion || "—", 32),
@@ -451,7 +451,7 @@ function buildPreviewPayload(kind) {
       status: "missing",
       installed: false,
       needsUpdate: false,
-      missingFiles: ["/usr/local/bin/dell-bios-stage"],
+      missingFiles: ["/usr/local/bin/omarchy-bios-stage"],
       outdatedFiles: [],
       missingTools: [],
       canSelfInstall: true,
@@ -515,7 +515,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     GLYPHS: GLYPHS,
     sanitizePlainText: sanitizePlainText,
-    isSafeDellDetailsUrl: isSafeDellDetailsUrl,
+    isSafeDetailsUrl: isSafeDetailsUrl,
     formatBytesMiB: formatBytesMiB,
     shortSha256: shortSha256,
     clampPercent: clampPercent,

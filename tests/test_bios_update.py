@@ -18,7 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 sys.path.insert(0, str(REPO_ROOT / "ci"))
 
-import dell_bios_core as core  # noqa: E402
+import bios_update_core as core  # noqa: E402
 import update_catalog as ci_cat  # noqa: E402
 
 CATALOG_PATH = REPO_ROOT / "config" / "bios-catalog.json"
@@ -129,11 +129,11 @@ class TestStrictDeviceMatching(unittest.TestCase):
         self.assertTrue(m["updateAvailable"])
         self.assertEqual(m["device"]["flashMethod"], "uefi-capsule-on-disk")
 
-    def test_rejects_non_dell_vendor(self):
+    def test_rejects_non_matching_vendor(self):
         hw = make_hw(vendor="LENOVO")
         m = core.match_device(hw, self.catalog)
         self.assertFalse(m["matched"])
-        self.assertEqual(m["reason"], "not_dell")
+        self.assertEqual(m["reason"], "vendor_mismatch")
 
     def test_rejects_unknown_system_id(self):
         hw = make_hw(system_id="0D12", product_name="Dell Pro Max 16 Plus MB16250")
@@ -326,8 +326,8 @@ class TestSetupStateInspection(unittest.TestCase):
         import importlib.machinery
         import importlib.util
 
-        script = REPO_ROOT / "scripts" / "dell-bios-check"
-        loader = importlib.machinery.SourceFileLoader("dell_bios_check", str(script))
+        script = REPO_ROOT / "scripts" / "bios-update-check"
+        loader = importlib.machinery.SourceFileLoader("bios_update_check", str(script))
         spec = importlib.util.spec_from_loader(loader.name, loader)
         mod = importlib.util.module_from_spec(spec)
         loader.exec_module(mod)

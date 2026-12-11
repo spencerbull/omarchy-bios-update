@@ -1,8 +1,8 @@
-name: Update Dell BIOS Catalog
+name: Update BIOS Catalog
 
 on:
   schedule:
-    # Run daily at 06:15 UTC after Dell publishes CatalogIndexPC updates
+    # Run daily at 06:15 UTC after vendor catalog refreshes
     - cron: "15 6 * * *"
   workflow_dispatch:
 
@@ -26,7 +26,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Fetch latest Dell BIOS catalog entries
+      - name: Fetch latest vendor BIOS catalog entries
         run: python3 ci/update_catalog.py --check-urls
 
       - name: Validate generated catalog and run tests
@@ -42,5 +42,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           CATALOG_VER=$(python3 -c 'import json; print(json.load(open("config/bios-catalog.json"))["catalogVersion"])')
           git add config/bios-catalog.json
-          git commit -m "chore(catalog): sync Dell BIOS catalog (${CATALOG_VER})"
+          git commit -m "chore(catalog): sync BIOS catalog (${CATALOG_VER})"
           git push

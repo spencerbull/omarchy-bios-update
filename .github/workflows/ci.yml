@@ -35,7 +35,7 @@ jobs:
           from pathlib import Path
           manifest = json.loads(Path("manifest.json").read_text())
           assert manifest["schemaVersion"] == 1
-          assert manifest["id"] == "spencerbull.dell-bios"
+          assert manifest["id"] == "spencerbull.bios-update"
           catalog = json.loads(Path("config/bios-catalog.json").read_text())
           assert catalog["schemaVersion"] == 1
           assert len(catalog["devices"]) >= 2

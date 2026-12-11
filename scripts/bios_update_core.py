@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Core hardware detection, catalog matching, constraint verification, and ESP staging
-for Omarchy Dell BIOS Updater (non-LVFS Dell laptops).
+"""Core hardware detection, multi-vendor catalog matching, constraint verification,
+and EFI staging for Omarchy BIOS Update (non-LVFS devices, starting with Dell).
 
 Security & Safety Design:
 - Zero third-party Python dependencies (standard library only).
 - Fail-closed multi-layer device matching:
-    1. DMI sys_vendor == Dell Inc.
-    2. DMI product_sku (4-hex Dell SystemID) matches catalog entry
+    1. DMI sys_vendor matches expectedVendors for the device
+    2. DMI product_sku (or vendor device key) matches catalog entry
     3. DMI product_name matches expectedProductNames
     4. Architecture (uname -m) matches catalog arch
     5. Multi-FD packages match live x86 CPUID against platform.ini [MULTI_FD]
@@ -16,7 +16,7 @@ Security & Safety Design:
     - EFI System Partition MUST have >= minEspFreeMiB free space
     - System MUST be booted in UEFI mode
 - Cryptographic integrity:
-    - HTTPS-only downloads restricted to downloads.dell.com
+    - HTTPS-only downloads restricted to per-vendor trusted CDN hosts
     - Exact byte size AND SHA-256 verification before extraction
     - Structural payload verification (UEFI FMP Capsule / Insyde $_IFLASH / Dell PFS)
     - Atomic write + fsync + read-back SHA-256 verification on ESP before arming boot
@@ -69,16 +69,25 @@ FS_IOC_GETFLAGS = 0x80086601
 FS_IOC_SETFLAGS = 0x40086602
 FS_IMMUTABLE_FL = 0x00000010
 
-ALLOWED_DOWNLOAD_HOSTS = {"downloads.dell.com"}
+VENDOR_DOWNLOAD_HOSTS: dict[str, set[str]] = {
+    "dell": {"downloads.dell.com"},
+    "lenovo": {"download.lenovo.com"},
+    "hp": {"ftp.hp.com", "ftp.ext.hp.com"},
+    "framework": {"downloads.frame.work"},
+    "asus": {"dlcdnets.asus.com"},
+}
+ALLOWED_DOWNLOAD_HOSTS = set().union(*VENDOR_DOWNLOAD_HOSTS.values())
 MAX_BIOS_BYTES = 256 * 1024 * 1024  # 256 MiB hard safety cap
 MAX_CATALOG_BYTES = 512 * 1024  # 512 KiB cap for JSON catalog
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-SYSTEM_ID_RE = re.compile(r"^[0-9A-F]{4}$")
+SYSTEM_ID_RE = re.compile(r"^[A-Z0-9._-]{2,32}$")
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-STAGED_STATE_PATH = Path("/var/lib/omarchy-dell-bios/last-staged.json")
+STAGED_STATE_PATH = Path("/var/lib/omarchy-bios-update/last-staged.json")
 CAPSULE_ON_DISK_REL = Path("EFI/UpdateCapsule/CapsuleUpdateFile0001.bin")
-DIRECT_EFI_DIR_REL = Path("EFI/DellBiosUpdate")
+DIRECT_EFI_DIR_REL = Path("EFI/OmarchyBiosUpdate")
+DIRECT_EFI_NAME = "BiosFlash.efi"
+EFI_BOOT_LABEL_PREFIX = "Omarchy BIOS"
 
 
 def parse_version_tuple(version: str) -> tuple[int, ...]:
@@ -396,10 +405,12 @@ def load_and_validate_catalog(catalog_path: Path) -> dict[str, Any]:
         latest = entry.get("latest")
         if not isinstance(latest, dict):
             raise ValueError(f"Device {sid} missing latest BIOS object")
+        vendor_key = (entry.get("vendor") or "dell").strip().lower()
+        vendor_hosts = VENDOR_DOWNLOAD_HOSTS.get(vendor_key, set())
         url = latest.get("downloadUrl", "")
         parsed = urllib.parse.urlparse(url)
-        if parsed.scheme != "https" or parsed.hostname not in ALLOWED_DOWNLOAD_HOSTS:
-            raise ValueError(f"Device {sid} has untrusted downloadUrl: {url}")
+        if parsed.scheme != "https" or parsed.hostname not in vendor_hosts:
+            raise ValueError(f"Device {sid} has untrusted downloadUrl for vendor '{vendor_key}': {url}")
         sha = latest.get("sha256", "")
         if not SHA256_RE.fullmatch(sha):
             raise ValueError(f"Device {sid} has invalid sha256: {sha}")
@@ -411,37 +422,46 @@ def load_and_validate_catalog(catalog_path: Path) -> dict[str, Any]:
 
 def match_device(hw: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
     """Strictly match detected hardware against bios-catalog.json (fail-closed)."""
-    vendor = (hw.get("sysVendor") or "").strip().lower()
-    if "dell" not in vendor:
-        return {
-            "matched": False,
-            "reason": "not_dell",
-            "message": f"Detected vendor '{hw.get('sysVendor') or 'Unknown'}' is not Dell Inc.",
-            "device": None,
-            "updateAvailable": False,
-            "versionComparison": 0,
-        }
-
+    actual_vendor = (hw.get("sysVendor") or "").strip().lower()
     sid = (hw.get("systemId") or "").strip().upper()
     devices = catalog.get("devices") or {}
+
     if not SYSTEM_ID_RE.fullmatch(sid) or sid not in devices:
         return {
             "matched": False,
             "reason": "unknown_system_id",
-            "message": f"Dell System ID '{sid or 'Unknown'}' ({hw.get('productName') or 'Unknown'}) is not in the non-LVFS BIOS catalog.",
+            "message": f"Device '{hw.get('productName') or 'Unknown'}' (ID '{sid or 'Unknown'}', vendor '{hw.get('sysVendor') or 'Unknown'}') is not in the non-LVFS BIOS catalog.",
             "device": None,
             "updateAvailable": False,
             "versionComparison": 0,
         }
 
     entry = devices[sid]
+    expected_vendors = [v.strip().lower() for v in (entry.get("expectedVendors") or []) if v.strip()]
+    if not expected_vendors:
+        vendor_key = (entry.get("vendor") or "dell").strip().lower()
+        expected_vendors = [vendor_key]
+    vendor_ok = any(
+        actual_vendor == ev or (len(ev) >= 4 and ev in actual_vendor)
+        for ev in expected_vendors
+    )
+    if not vendor_ok:
+        return {
+            "matched": False,
+            "reason": "vendor_mismatch",
+            "message": f"Detected vendor '{hw.get('sysVendor') or 'Unknown'}' does not match expected {entry.get('expectedVendors') or [entry.get('vendor', 'unknown')]} for device ID {sid}.",
+            "device": None,
+            "updateAvailable": False,
+            "versionComparison": 0,
+        }
+
     expected_names = [n.strip().lower() for n in (entry.get("expectedProductNames") or []) if n.strip()]
     actual_name = (hw.get("productName") or "").strip().lower()
     if expected_names and actual_name not in expected_names:
         return {
             "matched": False,
             "reason": "product_name_mismatch",
-            "message": f"Product name '{hw.get('productName')}' does not match expected {entry.get('expectedProductNames')} for System ID {sid}.",
+            "message": f"Product name '{hw.get('productName')}' does not match expected {entry.get('expectedProductNames')} for device ID {sid}.",
             "device": None,
             "updateAvailable": False,
             "versionComparison": 0,
@@ -453,7 +473,7 @@ def match_device(hw: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
         return {
             "matched": False,
             "reason": "arch_mismatch",
-            "message": f"Architecture '{actual_arch}' does not match catalog architecture '{expected_arch}' for System ID {sid}.",
+            "message": f"Architecture '{actual_arch}' does not match catalog architecture '{expected_arch}' for device ID {sid}.",
             "device": None,
             "updateAvailable": False,
             "versionComparison": 0,
@@ -466,7 +486,7 @@ def match_device(hw: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
     return {
         "matched": True,
         "reason": "matched",
-        "message": f"Verified match: {entry['marketingName']} (System ID {sid}).",
+        "message": f"Verified match: {entry['marketingName']} (ID {sid}).",
         "device": entry,
         "updateAvailable": cmp < 0,
         "versionComparison": cmp,
@@ -494,7 +514,7 @@ def evaluate_constraints(hw: dict[str, Any], match: dict[str, Any]) -> dict[str,
             "id": "device_match",
             "ok": bool(match.get("matched")),
             "blocking": True,
-            "label": "Exact Dell device match",
+            "label": "Exact hardware match",
             "detail": match.get("message") or "",
         }
     )
@@ -913,7 +933,7 @@ def determine_handoff_strategy(hw: dict[str, Any], device: dict[str, Any]) -> di
         if secure_boot is False and shutil.which("efibootmgr"):
             return {
                 "strategy": "efibootmgr-bootnext-efi",
-                "targetPath": str(Path(esp_mount) / DIRECT_EFI_DIR_REL / "DellBiosFlash.efi"),
+                "targetPath": str(Path(esp_mount) / DIRECT_EFI_DIR_REL / DIRECT_EFI_NAME),
                 "trigger": "Copy CPUID-matched signed isFlashApp .fd to ESP + set one-time efibootmgr BootNext",
                 "ready": True,
                 "reason": "Secure Boot is disabled; staging standalone Insyde isFlashApp EFI executable via BootNext.",
@@ -925,7 +945,7 @@ def determine_handoff_strategy(hw: dict[str, Any], device: dict[str, Any]) -> di
             "ready": False,
             "reason": (
                 "No ESRT System Firmware GUID detected and Secure Boot is enabled. "
-                "Enable 'UEFI Capsule Firmware Updates' in Dell BIOS Setup (F2) to expose ESRT."
+                "Enable 'UEFI Capsule Firmware Updates' in BIOS Setup (F2) to expose ESRT."
             ),
         }
 
@@ -1117,7 +1137,7 @@ def stage_bios_update(
         raise PermissionError("Staging BIOS updates to ESP/UEFI requires root privileges (via pkexec)")
 
     esp_mount = Path(hw["esp"]["mountPoint"])
-    with tempfile.TemporaryDirectory(prefix="omarchy-dell-bios-") as td:
+    with tempfile.TemporaryDirectory(prefix="omarchy-bios-update-") as td:
         tmp = Path(td)
         exe_file = tmp / latest["fileName"]
         if local_exe_path is not None:
@@ -1194,7 +1214,7 @@ def stage_bios_update(
             staged_sha256 = sha256_file(capsule_input)
 
         elif strategy == "efibootmgr-bootnext-efi":
-            dest = esp_mount / DIRECT_EFI_DIR_REL / "DellBiosFlash.efi"
+            dest = esp_mount / DIRECT_EFI_DIR_REL / DIRECT_EFI_NAME
             staged_sha256 = _atomic_copy_and_verify(payload_file, dest)
             staged_esp_path = str(dest)
             # Determine ESP disk and partition number via lsblk
@@ -1208,9 +1228,9 @@ def stage_bios_update(
             if not pkname or not partnum:
                 raise RuntimeError(f"Could not determine disk/partition for ESP {esp_src}")
 
-            # Remove any stale Dell BIOS Flash entries created by earlier runs
+            # Remove any stale BIOS flash entries created by earlier runs
             before_out = subprocess.check_output(["efibootmgr"], text=True)
-            for stale in re.findall(r"Boot([0-9A-Fa-f]{4})\*?\s+Dell BIOS\b", before_out):
+            for stale in re.findall(r"Boot([0-9A-Fa-f]{4})\*?\s+(?:Omarchy|Dell) BIOS\b", before_out):
                 subprocess.run(
                     ["efibootmgr", "--delete-bootnum", "--bootnum", stale],
                     capture_output=True,
@@ -1218,8 +1238,8 @@ def stage_bios_update(
                     check=False,
                 )
 
-            loader = "\\EFI\\DellBiosUpdate\\DellBiosFlash.efi"
-            label = f"Dell BIOS {latest['version']}"
+            loader = f"\\EFI\\OmarchyBiosUpdate\\{DIRECT_EFI_NAME}"
+            label = f"{EFI_BOOT_LABEL_PREFIX} {latest['version']}"
             out = subprocess.check_output(
                 [
                     "efibootmgr",
@@ -1278,7 +1298,11 @@ def clear_staged_update(
         raise PermissionError("Clearing staged BIOS updates requires root privileges")
     removed: list[str] = []
     esp = esp_mount or Path((find_esp_mount().get("mountPoint") or "/boot/efi"))
-    for rel in (CAPSULE_ON_DISK_REL, DIRECT_EFI_DIR_REL / "DellBiosFlash.efi"):
+    for rel in (
+        CAPSULE_ON_DISK_REL,
+        DIRECT_EFI_DIR_REL / DIRECT_EFI_NAME,
+        Path("EFI/DellBiosUpdate/DellBiosFlash.efi"),
+    ):
         p = esp / rel
         if p.exists():
             p.unlink()
@@ -1286,7 +1310,7 @@ def clear_staged_update(
     if shutil.which("efibootmgr"):
         res = subprocess.run(["efibootmgr"], capture_output=True, text=True, check=False)
         if res.returncode == 0:
-            for bootnum in re.findall(r"Boot([0-9A-Fa-f]{4})\*?\s+Dell BIOS\b", res.stdout):
+            for bootnum in re.findall(r"Boot([0-9A-Fa-f]{4})\*?\s+(?:Omarchy|Dell) BIOS\b", res.stdout):
                 subprocess.run(
                     ["efibootmgr", "--delete-bootnum", "--bootnum", bootnum],
                     capture_output=True,

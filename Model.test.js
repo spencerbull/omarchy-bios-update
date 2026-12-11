@@ -58,15 +58,19 @@ test("buildTooltip neutralizes markup-shaped hardware names and errors", () => {
   assert.ok(!tip2.includes(">"));
 });
 
-test("isSafeDellDetailsUrl allows only official Dell HTTPS support URLs", () => {
+test("isSafeDetailsUrl allows only official vendor HTTPS support URLs", () => {
   assert.equal(
-    Model.isSafeDellDetailsUrl("https://www.dell.com/support/home/us/en/19/Drivers/DriversDetails?driverId=YHC27"),
+    Model.isSafeDetailsUrl("https://www.dell.com/support/home/us/en/19/Drivers/DriversDetails?driverId=YHC27"),
     true
   );
-  assert.equal(Model.isSafeDellDetailsUrl("http://www.dell.com/support/test"), false);
-  assert.equal(Model.isSafeDellDetailsUrl("https://evil.com/support/test"), false);
-  assert.equal(Model.isSafeDellDetailsUrl("javascript:alert(1)"), false);
-  assert.equal(Model.isSafeDellDetailsUrl("file:///etc/passwd"), false);
+  assert.equal(
+    Model.isSafeDetailsUrl("https://pcsupport.lenovo.com/us/en/downloads/ds123456"),
+    true
+  );
+  assert.equal(Model.isSafeDetailsUrl("http://www.dell.com/support/test"), false);
+  assert.equal(Model.isSafeDetailsUrl("https://evil.com/support/test"), false);
+  assert.equal(Model.isSafeDetailsUrl("javascript:alert(1)"), false);
+  assert.equal(Model.isSafeDetailsUrl("file:///etc/passwd"), false);
 });
 
 test("deriveViewModel produces accurate states across all preview scenarios", () => {

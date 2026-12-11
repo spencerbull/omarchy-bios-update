@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "id": "spencerbull.dell-bios",
-  "name": "Dell BIOS",
+  "id": "spencerbull.bios-update",
+  "name": "BIOS Update",
   "version": "1.0.0",
   "author": "spencerbull",
   "license": "MIT",
-  "description": "Checks and safely stages official Dell BIOS updates for non-LVFS laptops (XPS 13, XPS 16 Creator Edition) with strict device matching, SHA-256 verification, and 60% battery + AC power guards.",
+  "description": "Checks and safely stages official non-LVFS BIOS updates (Dell and other vendors) with strict device matching, SHA-256 verification, and 60% battery + AC power guards.",
   "kinds": [
     "bar-widget"
   ],
@@ -13,8 +13,8 @@
     "barWidget": "Panel.qml"
   },
   "barWidget": {
-    "displayName": "Dell BIOS",
-    "description": "Check for non-LVFS Dell BIOS updates and stage verified UEFI capsules to the EFI partition.",
+    "displayName": "BIOS Update",
+    "description": "Check for non-LVFS BIOS updates and stage verified UEFI capsules or flashers to the EFI partition.",
     "category": "System",
     "allowMultiple": false,
     "defaultSection": "right",

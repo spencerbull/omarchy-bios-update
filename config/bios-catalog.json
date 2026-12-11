@@ -1,11 +1,21 @@
 {
   "schemaVersion": 1,
-  "source": "Dell CatalogIndexPC",
-  "sourceUrl": "https://downloads.dell.com/catalog/CatalogIndexPC.cab",
   "catalogVersion": "2026.12.09",
   "catalogCreationDateTime": "2026-12-09T05:53:04-06:00",
+  "sources": {
+    "dell": {
+      "name": "Dell CatalogIndexPC",
+      "url": "https://downloads.dell.com/catalog/CatalogIndexPC.cab",
+      "version": "2026.12.09",
+      "creationDateTime": "2026-12-09T05:53:04-06:00"
+    }
+  },
   "devices": {
     "0C69": {
+      "vendor": "dell",
+      "expectedVendors": [
+        "Dell Inc."
+      ],
       "systemId": "0C69",
       "marketingName": "Dell XPS 13 (9345)",
       "family": "XPS 13",
@@ -25,7 +35,7 @@
       "modelCatalogVersion": "2026.12.06",
       "latest": {
         "version": "2.14.0",
-        "dellVersion": "2.14.0",
+        "vendorRelease": "2.14.0",
         "releaseDate": "2026-08-05",
         "releaseId": "V2N92",
         "criticality": "urgent",
@@ -38,6 +48,10 @@
       }
     },
     "0C87": {
+      "vendor": "dell",
+      "expectedVendors": [
+        "Dell Inc."
+      ],
       "systemId": "0C87",
       "marketingName": "Dell XPS 13 (9340)",
       "family": "XPS 13",
@@ -57,7 +71,7 @@
       "modelCatalogVersion": "2026.12.06",
       "latest": {
         "version": "1.31.1",
-        "dellVersion": "1.31.1",
+        "vendorRelease": "1.31.1",
         "releaseDate": "2026-11-24",
         "releaseId": "K2KXT",
         "criticality": "urgent",
@@ -70,6 +84,10 @@
       }
     },
     "0CC9": {
+      "vendor": "dell",
+      "expectedVendors": [
+        "Dell Inc."
+      ],
       "systemId": "0CC9",
       "marketingName": "Dell XPS 13 (9350)",
       "family": "XPS 13",
@@ -89,7 +107,7 @@
       "modelCatalogVersion": "2026.12.06",
       "latest": {
         "version": "1.26.0",
-        "dellVersion": "1.26.0",
+        "vendorRelease": "1.26.0",
         "releaseDate": "2026-11-24",
         "releaseId": "47D2H",
         "criticality": "urgent",
@@ -102,6 +120,10 @@
       }
     },
     "0D8E": {
+      "vendor": "dell",
+      "expectedVendors": [
+        "Dell Inc."
+      ],
       "systemId": "0D8E",
       "marketingName": "Dell XPS 16 Creator Edition (DX16263 \u00b7 Spark)",
       "family": "XPS 16 Creator Edition",
@@ -121,7 +143,7 @@
       "modelCatalogVersion": "2026.11.25",
       "latest": {
         "version": "1.3.1",
-        "dellVersion": "1.3.1",
+        "vendorRelease": "1.3.1",
         "releaseDate": "2026-11-22",
         "releaseId": "93PPY",
         "criticality": "urgent",
@@ -134,6 +156,10 @@
       }
     },
     "0DAB": {
+      "vendor": "dell",
+      "expectedVendors": [
+        "Dell Inc."
+      ],
       "systemId": "0DAB",
       "marketingName": "Dell XPS 13 (9350)",
       "family": "XPS 13",
@@ -153,7 +179,7 @@
       "modelCatalogVersion": "2026.12.06",
       "latest": {
         "version": "1.26.0",
-        "dellVersion": "1.26.0",
+        "vendorRelease": "1.26.0",
         "releaseDate": "2026-11-24",
         "releaseId": "47D2H",
         "criticality": "urgent",
@@ -166,6 +192,10 @@
       }
     },
     "0DBA": {
+      "vendor": "dell",
+      "expectedVendors": [
+        "Dell Inc."
+      ],
       "systemId": "0DBA",
       "marketingName": "Dell XPS 16 (DA16260)",
       "family": "XPS 16",
@@ -185,7 +215,7 @@
       "modelCatalogVersion": "2026.12.06",
       "latest": {
         "version": "1.13.0",
-        "dellVersion": "1.13.0",
+        "vendorRelease": "1.13.0",
         "releaseDate": "2026-11-17",
         "releaseId": "7DTJ1",
         "criticality": "urgent",
@@ -198,6 +228,10 @@
       }
     },
     "0E53": {
+      "vendor": "dell",
+      "expectedVendors": [
+        "Dell Inc."
+      ],
       "systemId": "0E53",
       "marketingName": "Dell XPS 13 (DX13260)",
       "family": "XPS 13",
@@ -217,7 +251,7 @@
       "modelCatalogVersion": "2026.12.06",
       "latest": {
         "version": "1.6.0",
-        "dellVersion": "A06",
+        "vendorRelease": "A06",
         "releaseDate": "2026-07-28",
         "releaseId": "YHC27",
         "criticality": "recommended",
@@ -230,6 +264,10 @@
       }
     },
     "0E54": {
+      "vendor": "dell",
+      "expectedVendors": [
+        "Dell Inc."
+      ],
       "systemId": "0E54",
       "marketingName": "Dell XPS 13 (DX13260)",
       "family": "XPS 13",
@@ -249,7 +287,7 @@
       "modelCatalogVersion": "2026.12.06",
       "latest": {
         "version": "1.6.0",
-        "dellVersion": "A06",
+        "vendorRelease": "A06",
         "releaseDate": "2026-07-28",
         "releaseId": "YHC27",
         "criticality": "recommended",

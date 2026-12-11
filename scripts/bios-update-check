@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unprivileged status, setup inspection, catalog refresh, and dry-run CLI for spencerbull.dell-bios.
+"""Unprivileged status, setup inspection, catalog refresh, and dry-run CLI for spencerbull.bios-update.
 
 Invoked by Panel.qml via Quickshell Process. Always prints a single JSON object
 on stdout and never mutates ESP, NVRAM, or system state.
@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import shutil
+import subprocess
 import sys
 import urllib.parse
 import urllib.request
@@ -21,17 +22,17 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 PLUGIN_DIR = SCRIPT_DIR.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-import dell_bios_core as core  # noqa: E402
+import bios_update_core as core  # noqa: E402
 
-CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "omarchy-dell-bios"
+CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "omarchy-bios-update"
 CACHED_CATALOG = CACHE_DIR / "bios-catalog.json"
 BUNDLED_CATALOG = PLUGIN_DIR / "config" / "bios-catalog.json"
-ALLOWED_CATALOG_HOSTS = {"raw.githubusercontent.com", "api.github.com"}
+ALLOWED_CATALOG_HOSTS = {"raw.githubusercontent.com", "api.github.com", "gist.githubusercontent.com"}
 
 SYSTEM_FILE_MAP = {
-    "scripts/dell_bios_core.py": Path("/usr/local/lib/omarchy-dell-bios/dell_bios_core.py"),
-    "system/dell-bios-stage": Path("/usr/local/bin/dell-bios-stage"),
-    "system/spencerbull.dell-bios.policy": Path("/usr/share/polkit-1/actions/spencerbull.dell-bios.policy"),
+    "scripts/bios_update_core.py": Path("/usr/local/lib/omarchy-bios-update/bios_update_core.py"),
+    "system/omarchy-bios-stage": Path("/usr/local/bin/omarchy-bios-stage"),
+    "system/spencerbull.bios-update.policy": Path("/usr/share/polkit-1/actions/spencerbull.bios-update.policy"),
 }
 
 
@@ -161,40 +162,96 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _write_validated_cache(raw: bytes) -> dict[str, Any]:
+    if len(raw) > core.MAX_CATALOG_BYTES:
+        raise ValueError("Remote catalog exceeds 512 KiB limit")
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = CACHED_CATALOG.with_suffix(".tmp")
+    tmp.write_bytes(raw)
+    try:
+        validated = core.load_and_validate_catalog(tmp)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+    os.replace(tmp, CACHED_CATALOG)
+    return validated
+
+
 def cmd_refresh_catalog(args: argparse.Namespace) -> int:
     url = (args.url or "").strip()
-    if not url:
-        print(json.dumps({"ok": False, "error": "No remote catalog URL configured"}))
-        return 1
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_CATALOG_HOSTS:
-        print(json.dumps({"ok": False, "error": f"Catalog URL must use HTTPS on {sorted(ALLOWED_CATALOG_HOSTS)}"}))
-        return 1
-
-    req = urllib.request.Request(url, headers={"User-Agent": core.USER_AGENT, "Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            raw = resp.read(core.MAX_CATALOG_BYTES + 1)
-            if len(raw) > core.MAX_CATALOG_BYTES:
-                raise ValueError("Remote catalog exceeds 512 KiB limit")
-        CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = CACHED_CATALOG.with_suffix(".tmp")
-        tmp.write_bytes(raw)
-        validated = core.load_and_validate_catalog(tmp)
-        os.replace(tmp, CACHED_CATALOG)
-        print(
-            json.dumps(
-                {
-                    "ok": True,
-                    "catalogVersion": validated.get("catalogVersion", ""),
-                    "deviceCount": len(validated.get("devices") or {}),
-                }
+    if url:
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme != "https" or parsed.hostname not in ALLOWED_CATALOG_HOSTS:
+            print(json.dumps({"ok": False, "error": f"Catalog URL must use HTTPS on {sorted(ALLOWED_CATALOG_HOSTS)}"}))
+            return 1
+        req = urllib.request.Request(url, headers={"User-Agent": core.USER_AGENT, "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                raw = resp.read(core.MAX_CATALOG_BYTES + 1)
+            validated = _write_validated_cache(raw)
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "source": "https",
+                        "catalogVersion": validated.get("catalogVersion", ""),
+                        "deviceCount": len(validated.get("devices") or {}),
+                    }
+                )
             )
-        )
-        return 0
-    except Exception as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}))
-        return 1
+            return 0
+        except Exception as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}))
+            return 1
+
+    # Read-only git fetch of config/bios-catalog.json from origin/main (works with private SSH repos)
+    if args.from_git:
+        if not shutil.which("git") or not (PLUGIN_DIR / ".git").exists():
+            print(json.dumps({"ok": True, "source": "bundled", "skipped": True}))
+            return 0
+        try:
+            env = dict(os.environ)
+            env["GIT_TERMINAL_PROMPT"] = "0"
+            env["GIT_SSH_COMMAND"] = env.get("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=10")
+            fetch = subprocess.run(
+                ["git", "-C", str(PLUGIN_DIR), "fetch", "--quiet", "--depth=1", "origin", "main"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+                env=env,
+                check=False,
+            )
+            if fetch.returncode != 0:
+                print(json.dumps({"ok": True, "source": "bundled", "skipped": True}))
+                return 0
+            show = subprocess.run(
+                ["git", "-C", str(PLUGIN_DIR), "show", "origin/main:config/bios-catalog.json"],
+                capture_output=True,
+                timeout=10,
+                env=env,
+                check=False,
+            )
+            if show.returncode != 0 or not show.stdout:
+                print(json.dumps({"ok": True, "source": "bundled", "skipped": True}))
+                return 0
+            validated = _write_validated_cache(show.stdout)
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "source": "git",
+                        "catalogVersion": validated.get("catalogVersion", ""),
+                        "deviceCount": len(validated.get("devices") or {}),
+                    }
+                )
+            )
+            return 0
+        except Exception as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}))
+            return 1
+
+    print(json.dumps({"ok": False, "error": "Specify --url or --from-git"}))
+    return 1
 
 
 def cmd_dry_run(args: argparse.Namespace) -> int:
@@ -214,14 +271,15 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Omarchy Dell BIOS unprivileged status helper")
+    parser = argparse.ArgumentParser(description="Omarchy BIOS Update unprivileged status helper")
     parser.add_argument("--catalog", type=Path, default=None, help="Explicit bios-catalog.json path")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("status", help="Inspect hardware, catalog match, setup state, and constraints")
 
-    p_ref = sub.add_parser("refresh-catalog", help="Fetch updated bios-catalog.json from HTTPS URL")
-    p_ref.add_argument("--url", required=True, help="HTTPS raw GitHub URL for bios-catalog.json")
+    p_ref = sub.add_parser("refresh-catalog", help="Fetch updated bios-catalog.json from HTTPS URL or git origin/main")
+    p_ref.add_argument("--url", default="", help="HTTPS raw URL for bios-catalog.json")
+    p_ref.add_argument("--from-git", action="store_true", help="Read-only git fetch of origin/main:config/bios-catalog.json")
 
     p_dry = sub.add_parser("dry-run", help="Simulate preflight and staging plan without modifying disk/NVRAM")
     p_dry.add_argument("--allow-reinstall", action="store_true")

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Privileged Dell BIOS ESP stager invoked via pkexec.
+"""Privileged BIOS EFI stager invoked via pkexec (spencerbull.bios-update).
 
-Installed root-owned at /usr/local/bin/dell-bios-stage alongside its library
-/usr/local/lib/omarchy-dell-bios/dell_bios_core.py.
+Installed root-owned at /usr/local/bin/omarchy-bios-stage alongside its library
+/usr/local/lib/omarchy-bios-update/bios_update_core.py.
 
 Security invariants:
 - Never executes user-provided code or accepts arbitrary download URLs.
-- Validates catalog schema, strict HTTPS downloads.dell.com URL, byte size,
+- Validates catalog schema, per-vendor HTTPS download URL, byte size,
   and SHA-256 digest before touching the EFI System Partition.
-- Re-verifies live DMI vendor, 4-hex SystemID, product name, architecture,
+- Re-verifies live DMI vendor, device ID, product name, architecture,
   CPUID (for multi-FD), AC power connected, battery >= 60%, and ESP free space
   inside the privileged process.
 """
@@ -20,27 +20,26 @@ import json
 import sys
 from pathlib import Path
 
-LIB_DIR = Path("/usr/local/lib/omarchy-dell-bios")
+LIB_DIR = Path("/usr/local/lib/omarchy-bios-update")
 if LIB_DIR.is_dir():
     sys.path.insert(0, str(LIB_DIR))
 else:
-    # Development fallback when invoked directly from repo checkout for --dry-run
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
-import dell_bios_core as core  # noqa: E402
+import bios_update_core as core  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Privileged Dell BIOS UEFI capsule/ESP stager")
+    parser = argparse.ArgumentParser(description="Privileged UEFI BIOS capsule/EFI stager")
     parser.add_argument("--catalog", type=Path, required=True, help="Path to bios-catalog.json")
-    parser.add_argument("--system-id", required=True, help="Expected 4-hex Dell System ID")
+    parser.add_argument("--system-id", required=True, help="Expected device System ID")
     parser.add_argument("--expected-version", required=True, help="Expected target BIOS version")
     parser.add_argument("--expected-sha256", required=True, help="Expected 64-hex SHA-256 digest")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--dry-run", action="store_true", help="Validate and print plan without mutating disk/NVRAM")
     group.add_argument("--stage", action="store_true", help="Download, verify, and stage to ESP (do not reboot)")
     group.add_argument("--stage-and-reboot", action="store_true", help="Stage to ESP and immediately reboot")
-    group.add_argument("--clear-staged", action="store_true", help="Remove staged capsule files from ESP")
+    group.add_argument("--clear-staged", action="store_true", help="Remove staged capsule/EFI files from ESP")
     parser.add_argument("--allow-reinstall", action="store_true", help="Allow staging same BIOS version")
 
     args = parser.parse_args(argv)

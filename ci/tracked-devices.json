@@ -1,6 +1,14 @@
 {
   "schemaVersion": 1,
-  "catalogIndexUrl": "https://downloads.dell.com/catalog/CatalogIndexPC.cab",
+  "vendors": {
+    "dell": {
+      "displayName": "Dell",
+      "catalogIndexUrl": "https://downloads.dell.com/catalog/CatalogIndexPC.cab",
+      "expectedVendors": [
+        "Dell Inc."
+      ]
+    }
+  },
   "defaultConstraints": {
     "minBatteryPercent": 60,
     "requireAcPower": true,
@@ -8,6 +16,7 @@
   },
   "devices": [
     {
+      "vendor": "dell",
       "systemId": "0E53",
       "marketingName": "Dell XPS 13 (DX13260)",
       "family": "XPS 13",
@@ -25,6 +34,7 @@
       "notes": "Insyde H2OFFT multi-FD package (Panther Lake / Wildcat Lake selected strictly by live CPUID)."
     },
     {
+      "vendor": "dell",
       "systemId": "0E54",
       "marketingName": "Dell XPS 13 (DX13260)",
       "family": "XPS 13",
@@ -42,6 +52,7 @@
       "notes": "Insyde H2OFFT multi-FD package (Panther Lake / Wildcat Lake selected strictly by live CPUID)."
     },
     {
+      "vendor": "dell",
       "systemId": "0D8E",
       "marketingName": "Dell XPS 16 Creator Edition (DX16263 · Spark)",
       "family": "XPS 16 Creator Edition",
@@ -59,6 +70,7 @@
       "notes": "NVIDIA RTX Spark (Spark Lite) ARM64 platform. Insyde 7z SFX containing signed UEFI FMP Full.cap staged to EFI/UpdateCapsule with OsIndications."
     },
     {
+      "vendor": "dell",
       "systemId": "0CC9",
       "marketingName": "Dell XPS 13 (9350)",
       "family": "XPS 13",
@@ -76,6 +88,7 @@
       "notes": "Dell PFS executable wrapped in UEFI Capsule header using live ESRT System Firmware GUID."
     },
     {
+      "vendor": "dell",
       "systemId": "0DAB",
       "marketingName": "Dell XPS 13 (9350)",
       "family": "XPS 13",
@@ -93,6 +106,7 @@
       "notes": "Dell PFS executable wrapped in UEFI Capsule header using live ESRT System Firmware GUID."
     },
     {
+      "vendor": "dell",
       "systemId": "0C69",
       "marketingName": "Dell XPS 13 (9345)",
       "family": "XPS 13",
@@ -110,6 +124,7 @@
       "notes": "ARM64 Snapdragon XPS 13; Dell PFS executable wrapped in UEFI Capsule header using live ESRT GUID."
     },
     {
+      "vendor": "dell",
       "systemId": "0C87",
       "marketingName": "Dell XPS 13 (9340)",
       "family": "XPS 13",
@@ -127,6 +142,7 @@
       "notes": "Dell PFS executable wrapped in UEFI Capsule header using live ESRT System Firmware GUID."
     },
     {
+      "vendor": "dell",
       "systemId": "0DBA",
       "marketingName": "Dell XPS 16 (DA16260)",
       "family": "XPS 16",

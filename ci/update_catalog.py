@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
-"""Sync config/bios-catalog.json from Dell's official CatalogIndexPC.cab.
+"""Sync config/bios-catalog.json from official vendor firmware catalogs.
 
-Fetches Dell's daily-updated enterprise/client manifest index directly from
-https://downloads.dell.com/catalog/CatalogIndexPC.cab, resolves each tracked
-4-hex-digit Dell SMBIOS systemID to its per-model catalog .cab, extracts the
-latest BIOS SoftwareComponent (version, release date, SHA-256, byte size,
-direct downloads.dell.com URL, and support details URL), and writes a
-deterministic config/bios-catalog.json for the Omarchy Dell BIOS plugin.
+Currently implements the Dell CatalogIndexPC provider and is structured for
+additional OEM providers (Lenovo, HP, Framework, ASUS, etc.) in `ci/tracked-devices.json`.
 """
 
 from __future__ import annotations
@@ -30,7 +26,7 @@ from typing import Any
 ALLOWED_HOSTS = {"downloads.dell.com"}
 ALLOWED_DETAILS_HOSTS = {"www.dell.com", "dell.com"}
 MAX_CAB_BYTES = 16 * 1024 * 1024  # 16 MiB cap for catalog CAB files
-USER_AGENT = "omarchy-dell-bios-catalog-ci/1.0"
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 MD5_RE = re.compile(r"^[0-9a-f]{32}$")
 SYSTEM_ID_RE = re.compile(r"^[0-9A-F]{4}$")
@@ -44,22 +40,17 @@ CRITICALITY_MAP = {
 
 
 def parse_version_tuple(version: str) -> tuple[int, ...]:
-    """Convert a Dell BIOS version string (e.g. '01.06.00' or '1.26.0') into ints."""
     cleaned = version.strip().lstrip("vV")
     parts: list[int] = []
     for token in re.split(r"[.\-_]+", cleaned):
         if not token:
             continue
         m = re.match(r"^(\d+)", token)
-        if m:
-            parts.append(int(m.group(1)))
-        else:
-            parts.append(0)
+        parts.append(int(m.group(1)) if m else 0)
     return tuple(parts) if parts else (0,)
 
 
 def normalize_version(version: str) -> str:
-    """Normalize zero-padded versions like '01.00.01' to '1.0.1' while keeping clean strings."""
     cleaned = version.strip()
     if re.fullmatch(r"\d+(?:\.\d+)+", cleaned):
         return ".".join(str(int(p)) for p in cleaned.split("."))
@@ -67,7 +58,6 @@ def normalize_version(version: str) -> str:
 
 
 def parse_release_date(raw_date: str) -> str:
-    """Parse Dell catalog dates like 'November 22, 2026' into ISO '2026-11-22'."""
     raw = raw_date.strip()
     for fmt in ("%B %d, %Y", "%b %d, %Y", "%Y-%m-%d", "%m/%d/%Y"):
         try:
@@ -122,7 +112,6 @@ def head_check_url(url: str, expected_size: int, timeout: int = 20) -> None:
 
 
 def extract_cab(cab_path: Path, out_dir: Path) -> list[Path]:
-    """Extract a Microsoft CAB archive using bsdtar or cabextract."""
     out_dir.mkdir(parents=True, exist_ok=True)
     if shutil.which("bsdtar"):
         subprocess.run(
@@ -139,12 +128,11 @@ def extract_cab(cab_path: Path, out_dir: Path) -> list[Path]:
             text=True,
         )
     else:
-        raise RuntimeError("Neither bsdtar nor cabextract is installed to unpack Dell CAB catalogs")
+        raise RuntimeError("Neither bsdtar nor cabextract is installed to unpack vendor CAB catalogs")
     return sorted(p for p in out_dir.rglob("*") if p.is_file())
 
 
 def parse_index_xml(xml_path: Path) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-    """Parse CatalogIndexPC.xml and return (index_meta, {systemId: manifest_info})."""
     tree = ET.parse(xml_path)
     root = tree.getroot()
     base_location = (root.attrib.get("baseLocation") or "downloads.dell.com").strip()
@@ -186,7 +174,6 @@ def parse_model_bios_components(
     system_id: str,
     base_location: str = "downloads.dell.com",
 ) -> list[dict[str, Any]]:
-    """Extract all BIOS SoftwareComponent entries for system_id from a per-model XML."""
     tree = ET.parse(xml_path)
     root = tree.getroot()
     entries: list[dict[str, Any]] = []
@@ -222,7 +209,7 @@ def parse_model_bios_components(
 
         sha256 = hashes.get("SHA256", "")
         if not SHA256_RE.fullmatch(sha256):
-            continue  # Never emit an entry without a valid SHA-256 digest
+            continue
 
         md5 = hashes.get("MD5", "")
         if md5 and not MD5_RE.fullmatch(md5):
@@ -283,16 +270,17 @@ def parse_model_bios_components(
     return entries
 
 
-def build_catalog(
-    tracked_path: Path,
-    check_urls: bool = False,
-    local_index_xml: Path | None = None,
-) -> dict[str, Any]:
-    tracked = json.loads(tracked_path.read_text(encoding="utf-8"))
-    index_url = tracked["catalogIndexUrl"]
-    defaults = tracked.get("defaultConstraints", {})
+def sync_dell_devices(
+    dell_cfg: dict[str, Any],
+    dell_devices: list[dict[str, Any]],
+    defaults: dict[str, Any],
+    check_urls: bool,
+    local_index_xml: Path | None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    index_url = dell_cfg["catalogIndexUrl"]
+    expected_vendors = dell_cfg.get("expectedVendors") or ["Dell Inc."]
 
-    with tempfile.TemporaryDirectory(prefix="dell-bios-ci-") as td:
+    with tempfile.TemporaryDirectory(prefix="omarchy-bios-ci-dell-") as td:
         tmp = Path(td)
         if local_index_xml is not None:
             index_xml = local_index_xml
@@ -309,7 +297,7 @@ def build_catalog(
         base_location = index_meta["baseLocation"]
 
         devices_out: dict[str, Any] = {}
-        for dev in tracked["devices"]:
+        for dev in dell_devices:
             sid = dev["systemId"].strip().upper()
             if not SYSTEM_ID_RE.fullmatch(sid):
                 raise ValueError(f"Invalid systemId in tracked-devices.json: {sid}")
@@ -352,6 +340,8 @@ def build_catalog(
             }
 
             devices_out[sid] = {
+                "vendor": "dell",
+                "expectedVendors": expected_vendors,
                 "systemId": sid,
                 "marketingName": dev["marketingName"],
                 "family": dev["family"],
@@ -365,7 +355,7 @@ def build_catalog(
                 "modelCatalogVersion": manifest["manifestVersion"],
                 "latest": {
                     "version": latest["version"],
-                    "dellVersion": latest["dellVersion"],
+                    "vendorRelease": latest["dellVersion"],
                     "releaseDate": latest["releaseDate"],
                     "releaseId": latest["releaseId"],
                     "criticality": latest["criticality"],
@@ -378,18 +368,48 @@ def build_catalog(
                 },
             }
 
-        return {
-            "schemaVersion": 1,
-            "source": "Dell CatalogIndexPC",
-            "sourceUrl": index_url,
-            "catalogVersion": index_meta["catalogVersion"],
-            "catalogCreationDateTime": index_meta["catalogCreationDateTime"],
-            "devices": dict(sorted(devices_out.items())),
-        }
+        return index_meta, devices_out
+
+
+def build_catalog(
+    tracked_path: Path,
+    check_urls: bool = False,
+    local_index_xml: Path | None = None,
+) -> dict[str, Any]:
+    tracked = json.loads(tracked_path.read_text(encoding="utf-8"))
+    vendors_cfg = tracked.get("vendors") or {}
+    defaults = tracked.get("defaultConstraints", {})
+    all_devices = tracked.get("devices") or []
+
+    dell_devices = [d for d in all_devices if (d.get("vendor") or "dell").lower() == "dell"]
+    unknown_vendors = sorted(
+        {(d.get("vendor") or "dell").lower() for d in all_devices} - {"dell"}
+    )
+    if unknown_vendors:
+        raise NotImplementedError(f"Catalog CI provider not implemented yet for vendors: {unknown_vendors}")
+
+    dell_meta, dell_out = sync_dell_devices(
+        vendors_cfg["dell"], dell_devices, defaults, check_urls, local_index_xml
+    )
+
+    return {
+        "schemaVersion": 1,
+        "catalogVersion": dell_meta["catalogVersion"],
+        "catalogCreationDateTime": dell_meta["catalogCreationDateTime"],
+        "sources": {
+            "dell": {
+                "name": "Dell CatalogIndexPC",
+                "url": vendors_cfg["dell"]["catalogIndexUrl"],
+                "version": dell_meta["catalogVersion"],
+                "creationDateTime": dell_meta["catalogCreationDateTime"],
+            }
+        },
+        "devices": dict(sorted(dell_out.items())),
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Update config/bios-catalog.json from Dell CatalogIndexPC")
+    parser = argparse.ArgumentParser(description="Update config/bios-catalog.json from official vendor catalogs")
     repo_root = Path(__file__).resolve().parent.parent
     parser.add_argument(
         "--tracked",
@@ -434,7 +454,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Wrote {args.output} ({len(catalog['devices'])} devices, catalog {catalog['catalogVersion']})")
     for sid, entry in catalog["devices"].items():
         lat = entry["latest"]
-        print(f"  {sid}  {entry['marketingName']:44s}  v{lat['version']:8s}  ({lat['releaseDate']})  {lat['fileName']}")
+        print(f"  [{entry['vendor']}] {sid}  {entry['marketingName']:44s}  v{lat['version']:8s}  ({lat['releaseDate']})  {lat['fileName']}")
     return 0
 
 

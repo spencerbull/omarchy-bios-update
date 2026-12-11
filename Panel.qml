@@ -9,8 +9,8 @@ import "Model.js" as Model
 
 Panel {
   id: root
-  moduleName: "spencerbull.dell-bios"
-  ipcTarget: "spencerbull.dell-bios"
+  moduleName: "spencerbull.bios-update"
+  ipcTarget: "spencerbull.bios-update"
 
   // Optional deterministic preview state for `omarchy agent look plugin --set previewState=...`
   property string previewState: ""
@@ -30,7 +30,7 @@ Panel {
     if (url.length > 1 && url.charAt(url.length - 1) === "/") url = url.slice(0, -1)
     return url
   }
-  readonly property string checkScript: pluginDir + "/scripts/dell-bios-check"
+  readonly property string checkScript: pluginDir + "/scripts/bios-update-check"
   readonly property string installScript: pluginDir + "/install-system.sh"
   readonly property bool showWhenUpToDate: setting("showWhenUpToDate", true) !== false
   readonly property string remoteCatalogUrl: String(setting("catalogUrl", "") || "").trim()
@@ -105,8 +105,12 @@ Panel {
     if (previewState !== "") return
     actionMessage = ""
     actionIsError = false
-    if (remoteCatalogUrl !== "" && !remoteProc.running) {
-      remoteProc.command = ["python3", checkScript, "refresh-catalog", "--url", remoteCatalogUrl]
+    if (!remoteProc.running) {
+      if (remoteCatalogUrl !== "") {
+        remoteProc.command = ["python3", checkScript, "refresh-catalog", "--url", remoteCatalogUrl]
+      } else {
+        remoteProc.command = ["python3", checkScript, "refresh-catalog", "--from-git"]
+      }
       remoteProc.running = true
       return
     }
@@ -133,7 +137,7 @@ Panel {
     actionIsError = false
     stageProc.command = [
       "pkexec",
-      "/usr/local/bin/dell-bios-stage",
+      "/usr/local/bin/omarchy-bios-stage",
       "--catalog", vm.catalogPath,
       "--system-id", vm.systemId,
       "--expected-version", vm.latestVersion,
@@ -149,7 +153,7 @@ Panel {
   }
 
   function openReleaseNotes() {
-    if (!Model.isSafeDellDetailsUrl(vm.detailsUrl)) return
+    if (!Model.isSafeDetailsUrl(vm.detailsUrl)) return
     Quickshell.execDetached(["xdg-open", vm.detailsUrl])
   }
 
