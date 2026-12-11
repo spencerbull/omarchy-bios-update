@@ -20,7 +20,7 @@
     "defaultSection": "right",
     "defaults": {
       "showWhenUpToDate": true,
-      "catalogUrl": ""
+      "catalogUrl": "https://raw.githubusercontent.com/spencerbull/omarchy-bios-update/main/config/bios-catalog.json"
     },
     "schema": [
       {
