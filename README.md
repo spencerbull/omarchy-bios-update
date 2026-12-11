@@ -48,11 +48,9 @@ A native Omarchy shell bar plugin and CI-maintained catalog for updating Dell la
    ```bash
    omarchy plugin add git@github.com:spencerbull/omarchy-dell-bios.git --enable
    ```
-2. Install the privileged Polkit EFI stager (required only to stage updates; checking status runs unprivileged):
-   ```bash
-   cd ~/.config/omarchy/plugins/spencerbull.dell-bios
-   ./install-system.sh
-   ```
+2. Open the **Dell BIOS** panel from the bar. If the privileged EFI stager or Polkit policy is not installed yet (or is outdated after a plugin update), click **Set up BIOS flasher** (or **Update BIOS flasher**) directly inside the panel to verify `SHA256SUMS` and install via Omarchy's native Polkit prompt — no terminal needed.
+
+*(Optional CLI fallback: `./install-system.sh` / `./install-system.sh --uninstall`.)*
 
 ## Testing Safely on Your XPS 13 (Read-Only First)
 

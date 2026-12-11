@@ -96,6 +96,23 @@ test("deriveViewModel produces accurate states across all preview scenarios", ()
   assert.equal(spark.statusKind, "update_available");
   assert.equal(spark.systemId, "0D8E");
   assert.equal(spark.latestVersion, "1.3.1");
+
+  const needsSetup = Model.deriveViewModel(null, "needs_setup");
+  assert.equal(needsSetup.helperStatus, "missing");
+  assert.equal(needsSetup.helperInstalled, false);
+  assert.equal(needsSetup.canSelfInstall, true);
+  assert.deepEqual(
+    Array.from(Model.availableActions(needsSetup)),
+    ["setupHelper", "dryRun", "releaseNotes", "refresh"]
+  );
+
+  const outdated = Model.deriveViewModel(null, "outdated_helper");
+  assert.equal(outdated.helperStatus, "outdated");
+  assert.equal(outdated.helperInstalled, false);
+  assert.deepEqual(
+    Array.from(Model.availableActions(outdated)),
+    ["updateHelper", "dryRun", "releaseNotes", "refresh"]
+  );
 });
 
 test("moveActionCursor clamps cleanly within bounds", () => {

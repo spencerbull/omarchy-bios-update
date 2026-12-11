@@ -99,6 +99,10 @@ function deriveViewModel(rawStatus, previewState) {
       handoffTarget: "",
       handoffReason: "",
       helperInstalled: false,
+      helperStatus: "ready",
+      canSelfInstall: false,
+      missingTools: "",
+      setupSummary: "",
       acOnline: false,
       batteryPresent: false,
       batteryPercent: 0,
@@ -139,6 +143,10 @@ function deriveViewModel(rawStatus, previewState) {
       handoffTarget: "",
       handoffReason: "",
       helperInstalled: false,
+      helperStatus: "ready",
+      canSelfInstall: false,
+      missingTools: "",
+      setupSummary: "",
       acOnline: false,
       batteryPresent: false,
       batteryPercent: 0,
@@ -159,6 +167,16 @@ function deriveViewModel(rawStatus, previewState) {
   var handoff = data.handoff || {};
   var catalog = data.catalog || {};
   var staged = data.staged && typeof data.staged === "object" ? data.staged : null;
+  var setup = data.setup && typeof data.setup === "object" ? data.setup : null;
+  var helperInstalled = setup ? !!setup.installed : !!data.helperInstalled;
+  var helperStatus = setup && setup.status
+    ? sanitizePlainText(setup.status, 24)
+    : (helperInstalled ? "ready" : "missing");
+  var canSelfInstall = setup ? !!setup.canSelfInstall : !!data.pkexecAvailable;
+  var missingTools = setup && Array.isArray(setup.missingTools)
+    ? sanitizePlainText(setup.missingTools.join(", "), 120)
+    : "";
+  var setupSummary = setup && setup.summary ? sanitizePlainText(setup.summary, 160) : "";
 
   var matched = !!match.matched && !!device;
   var updateAvailable = matched && !!match.updateAvailable;
@@ -245,7 +263,11 @@ function deriveViewModel(rawStatus, previewState) {
     handoffStrategy: sanitizePlainText(handoff.strategy || "", 48),
     handoffTarget: sanitizePlainText(handoff.targetPath || "", 120),
     handoffReason: sanitizePlainText(handoff.reason || "", 180),
-    helperInstalled: !!data.helperInstalled,
+    helperInstalled: helperInstalled,
+    helperStatus: helperStatus,
+    canSelfInstall: canSelfInstall,
+    missingTools: missingTools,
+    setupSummary: setupSummary,
     acOnline: !!power.acOnline,
     batteryPresent: !!power.batteryPresent,
     batteryPercent: power.batteryPercent !== null && power.batteryPercent !== undefined ? clampPercent(power.batteryPercent) : 0,
@@ -284,9 +306,15 @@ function buildTooltip(vm, t) {
 
 function availableActions(vm) {
   var actions = [];
+  if (vm.matched && vm.canSelfInstall && vm.helperStatus === "missing") {
+    actions.push("setupHelper");
+  } else if (vm.matched && vm.canSelfInstall && vm.helperStatus === "outdated") {
+    actions.push("updateHelper");
+  }
+
   if (vm.statusKind === "staged") {
     actions.push("rebootNow");
-    actions.push("clearStaged");
+    if (vm.helperInstalled) actions.push("clearStaged");
   } else if (vm.statusKind === "update_available") {
     if (vm.helperInstalled) {
       actions.push("stageReboot");
@@ -384,11 +412,45 @@ function buildPreviewPayload(kind) {
       reason: "UEFI Capsule-on-Disk + ESRT System Firmware GUID available."
     },
     staged: null,
+    setup: {
+      status: "ready",
+      installed: true,
+      needsUpdate: false,
+      missingFiles: [],
+      outdatedFiles: [],
+      missingTools: [],
+      canSelfInstall: true,
+      summary: "BIOS flasher and Polkit policy are installed and verified."
+    },
     helperInstalled: true,
     pkexecAvailable: true
   };
 
-  if (kind === "blocked") {
+  if (kind === "needs_setup") {
+    base.helperInstalled = false;
+    base.setup = {
+      status: "missing",
+      installed: false,
+      needsUpdate: false,
+      missingFiles: ["/usr/local/bin/dell-bios-stage"],
+      outdatedFiles: [],
+      missingTools: [],
+      canSelfInstall: true,
+      summary: "One-time administrator setup is required to enable EFI BIOS staging."
+    };
+  } else if (kind === "outdated_helper") {
+    base.helperInstalled = false;
+    base.setup = {
+      status: "outdated",
+      installed: false,
+      needsUpdate: true,
+      missingFiles: [],
+      outdatedFiles: ["/usr/local/bin/dell-bios-stage"],
+      missingTools: [],
+      canSelfInstall: true,
+      summary: "Installed BIOS flasher is older than this plugin version and needs a quick update."
+    };
+  } else if (kind === "blocked") {
     base.hardware.power.acOnline = false;
     base.hardware.power.batteryPercent = 42;
     base.constraints.canStage = false;

@@ -321,5 +321,62 @@ class TestPayloadStructuresAndDryRun(unittest.TestCase):
             self.assertEqual(info["payloadItemCount"], 10)
 
 
+class TestSetupStateInspection(unittest.TestCase):
+    def _load_check_module(self):
+        import importlib.machinery
+        import importlib.util
+
+        script = REPO_ROOT / "scripts" / "dell-bios-check"
+        loader = importlib.machinery.SourceFileLoader("dell_bios_check", str(script))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+        return mod
+
+    def test_detects_missing_outdated_ready_and_missing_deps(self):
+        mod = self._load_check_module()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plugin = root / "plugin"
+            sysroot = root / "sys"
+            plugin.mkdir()
+            sysroot.mkdir()
+
+            src_a = plugin / "a.py"
+            src_a.write_text("v2", encoding="utf-8")
+            sha_a = core.sha256_file(src_a)
+            (plugin / "SHA256SUMS").write_text(f"{sha_a}  a.py\n", encoding="utf-8")
+            (plugin / "install-system.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+
+            dest_a = sysroot / "a.py"
+            fmap = {"a.py": dest_a}
+            ok_which = lambda name: f"/usr/bin/{name}" if name in ("pkexec", "bsdtar") else None
+
+            # 1. Missing installed file
+            s_missing = mod.inspect_setup_state(plugin, fmap, ok_which)
+            self.assertEqual(s_missing["status"], "missing")
+            self.assertFalse(s_missing["installed"])
+            self.assertTrue(s_missing["canSelfInstall"])
+
+            # 2. Outdated installed file (digest mismatch)
+            dest_a.write_text("v1", encoding="utf-8")
+            s_outdated = mod.inspect_setup_state(plugin, fmap, ok_which)
+            self.assertEqual(s_outdated["status"], "outdated")
+            self.assertFalse(s_outdated["installed"])
+            self.assertTrue(s_outdated["needsUpdate"])
+
+            # 3. Matching installed file -> ready
+            dest_a.write_text("v2", encoding="utf-8")
+            s_ready = mod.inspect_setup_state(plugin, fmap, ok_which)
+            self.assertEqual(s_ready["status"], "ready")
+            self.assertTrue(s_ready["installed"])
+
+            # 4. Missing required tool -> missing_deps
+            s_deps = mod.inspect_setup_state(plugin, fmap, lambda name: None)
+            self.assertEqual(s_deps["status"], "missing_deps")
+            self.assertFalse(s_deps["canSelfInstall"])
+            self.assertIn("pkexec", s_deps["missingTools"])
+
+
 if __name__ == "__main__":
     unittest.main()

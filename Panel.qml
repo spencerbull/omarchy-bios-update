@@ -19,6 +19,7 @@ Panel {
 
   property var rawStatus: null
   property bool busy: false
+  property string busyKind: ""
   property string actionMessage: ""
   property bool actionIsError: false
   property int actionCursor: 0
@@ -32,6 +33,7 @@ Panel {
     return url
   }
   readonly property string checkScript: pluginDir + "/scripts/dell-bios-check"
+  readonly property string installScript: pluginDir + "/install-system.sh"
   readonly property bool showWhenUpToDate: setting("showWhenUpToDate", true) !== false
   readonly property string remoteCatalogUrl: String(setting("catalogUrl", "") || "").trim()
 
@@ -52,7 +54,7 @@ Panel {
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   function heroMetaText() {
-    if (busy) return strings.t("meta.staging")
+    if (busy) return busyKind === "setup" ? strings.t("meta.installing") : strings.t("meta.staging")
     if (vm.statusKind === "loading") return strings.t("meta.loading")
     if (vm.statusKind === "error") return strings.t("meta.error")
     if (vm.statusKind === "unsupported") return strings.t("meta.unsupported")
@@ -97,18 +99,31 @@ Panel {
   }
 
   function runDryRun() {
-    if (previewState !== "" || stageProc.running) return
+    if (previewState !== "" || stageProc.running || setupProc.running) return
     busy = true
+    busyKind = "stage"
     actionMessage = ""
     actionIsError = false
     stageProc.command = ["python3", checkScript, "dry-run"]
     stageProc.running = true
   }
 
+  function runSetupHelper() {
+    if (previewState !== "" || setupProc.running || stageProc.running) return
+    if (!vm.canSelfInstall) return
+    busy = true
+    busyKind = "setup"
+    actionMessage = ""
+    actionIsError = false
+    setupProc.command = ["pkexec", "/usr/bin/bash", installScript, "--json"]
+    setupProc.running = true
+  }
+
   function runPrivilegedAction(flag) {
-    if (previewState !== "" || stageProc.running) return
+    if (previewState !== "" || stageProc.running || setupProc.running) return
     if (!vm.helperInstalled || !vm.matched || !vm.catalogPath) return
     busy = true
+    busyKind = "stage"
     actionMessage = ""
     actionIsError = false
     stageProc.command = [
@@ -136,6 +151,8 @@ Panel {
   function triggerAction(actionId) {
     if (actionId === "refresh") {
       refreshRemoteAndStatus()
+    } else if (actionId === "setupHelper" || actionId === "updateHelper") {
+      runSetupHelper()
     } else if (actionId === "dryRun") {
       runDryRun()
     } else if (actionId === "releaseNotes") {
@@ -236,11 +253,51 @@ Panel {
   }
 
   Process {
+    id: setupProc
+    property string lastOutput: ""
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: setupProc.lastOutput = text
+    }
+    onExited: function(exitCode) {
+      root.busy = false
+      root.busyKind = ""
+      var raw = setupProc.lastOutput
+      setupProc.lastOutput = ""
+      if (exitCode === 126) {
+        root.actionIsError = false
+        root.actionMessage = strings.t("helper.canceled")
+        return
+      }
+      try {
+        var parsed = JSON.parse(raw)
+        if (parsed.ok) {
+          root.actionIsError = false
+          root.actionMessage = strings.t("helper.installedOk")
+        } else {
+          root.actionIsError = true
+          root.actionMessage = strings.t("error.prefix").arg(Model.sanitizePlainText(parsed.error || "Setup failed"))
+        }
+      } catch (e) {
+        if (exitCode === 0) {
+          root.actionIsError = false
+          root.actionMessage = strings.t("helper.installedOk")
+        } else {
+          root.actionIsError = true
+          root.actionMessage = strings.t("error.prefix").arg("Setup failed (code " + exitCode + ")")
+        }
+      }
+      root.refreshStatus()
+    }
+  }
+
+  Process {
     id: stageProc
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
         root.busy = false
+        root.busyKind = ""
         try {
           var parsed = JSON.parse(text)
           if (parsed.ok) {
@@ -263,16 +320,21 @@ Panel {
             root.actionMessage = strings.t("error.prefix").arg(Model.sanitizePlainText(parsed.error || "Operation failed"))
           }
         } catch (e) {
-          root.actionIsError = true
-          root.actionMessage = strings.t("error.prefix").arg("Unexpected helper response")
+          // Handled in onExited (e.g. pkexec 126 dismiss produces empty stdout)
         }
       }
     }
     onExited: function(exitCode) {
       root.busy = false
+      root.busyKind = ""
+      if (exitCode === 126) {
+        root.actionIsError = false
+        root.actionMessage = strings.t("helper.canceled")
+        return
+      }
       if (exitCode !== 0 && root.actionMessage === "") {
         root.actionIsError = true
-        root.actionMessage = strings.t("error.prefix").arg("Operation canceled or failed (code " + exitCode + ")")
+        root.actionMessage = strings.t("error.prefix").arg("Operation failed (code " + exitCode + ")")
       }
       root.refreshStatus()
     }
@@ -768,15 +830,58 @@ Panel {
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
           }
-          Text {
-            textFormat: Text.PlainText
-            visible: !root.vm.helperInstalled
+        }
+
+        // ---------- One-Click System Setup Callout ----------
+        Column {
+          visible: root.vm.matched && root.vm.helperStatus !== "ready"
+          width: parent.width
+          spacing: Style.space(6)
+
+          PanelSeparator { width: parent.width }
+
+          PanelSectionHeader {
+            text: strings.t("section.setup")
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+          }
+
+          BorderSurface {
             width: parent.width
-            wrapMode: Text.WordWrap
-            text: strings.t("helper.missing")
-            color: root.dim
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
+            implicitHeight: setupCalloutText.implicitHeight + Style.space(14)
+            radius: Style.cornerRadius
+            color: root.vm.helperStatus === "missing_deps"
+              ? Util.alpha(root.urgent, 0.12)
+              : Util.alpha(root.accent, 0.10)
+            borderSpec: Border.flat(
+              root.vm.helperStatus === "missing_deps"
+                ? Util.alpha(root.urgent, 0.55)
+                : Util.alpha(root.accent, 0.50),
+              Style.normalBorderWidth
+            )
+
+            Text {
+              id: setupCalloutText
+              textFormat: Text.PlainText
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              anchors.leftMargin: Style.space(10)
+              anchors.rightMargin: Style.space(10)
+              wrapMode: Text.WordWrap
+              text: {
+                if (root.vm.helperStatus === "missing_deps") {
+                  return strings.t("helper.missingDeps").arg(root.vm.missingTools)
+                }
+                if (root.vm.helperStatus === "outdated") {
+                  return strings.t("helper.outdated")
+                }
+                return strings.t("helper.missing")
+              }
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
           }
         }
 
@@ -806,7 +911,7 @@ Panel {
               required property int index
               required property string modelData
 
-              readonly property bool isPrimary: modelData === "stageReboot" || modelData === "rebootNow"
+              readonly property bool isPrimary: modelData === "stageReboot" || modelData === "rebootNow" || modelData === "setupHelper" || modelData === "updateHelper"
               readonly property bool isDestructive: modelData === "clearStaged"
 
               width: parent.width
@@ -819,6 +924,7 @@ Panel {
               accent: isDestructive ? root.urgent : root.accent
               fontFamily: root.fontFamily
               iconText: {
+                if (modelData === "setupHelper" || modelData === "updateHelper") return Model.GLYPHS.shieldCheck
                 if (modelData === "stageReboot" || modelData === "rebootNow") return Model.GLYPHS.restart
                 if (modelData === "stageOnly") return Model.GLYPHS.download
                 if (modelData === "dryRun") return Model.GLYPHS.shieldCheck

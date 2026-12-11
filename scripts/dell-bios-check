@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unprivileged status, catalog refresh, and dry-run CLI for spencerbull.dell-bios.
+"""Unprivileged status, setup inspection, catalog refresh, and dry-run CLI for spencerbull.dell-bios.
 
 Invoked by Panel.qml via Quickshell Process. Always prints a single JSON object
 on stdout and never mutates ESP, NVRAM, or system state.
@@ -15,6 +15,7 @@ import sys
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 PLUGIN_DIR = SCRIPT_DIR.parent
@@ -26,6 +27,85 @@ CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) 
 CACHED_CATALOG = CACHE_DIR / "bios-catalog.json"
 BUNDLED_CATALOG = PLUGIN_DIR / "config" / "bios-catalog.json"
 ALLOWED_CATALOG_HOSTS = {"raw.githubusercontent.com", "api.github.com"}
+
+SYSTEM_FILE_MAP = {
+    "scripts/dell_bios_core.py": Path("/usr/local/lib/omarchy-dell-bios/dell_bios_core.py"),
+    "system/dell-bios-stage": Path("/usr/local/bin/dell-bios-stage"),
+    "system/spencerbull.dell-bios.policy": Path("/usr/share/polkit-1/actions/spencerbull.dell-bios.policy"),
+}
+
+
+def parse_sha256sums(sums_path: Path) -> dict[str, str]:
+    digests: dict[str, str] = {}
+    if not sums_path.is_file():
+        return digests
+    for line in sums_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) == 2:
+            digest, rel = parts[0].lower(), parts[1].lstrip("*").strip()
+            digests[rel] = digest
+    return digests
+
+
+def inspect_setup_state(
+    plugin_dir: Path = PLUGIN_DIR,
+    system_file_map: dict[str, Path] | None = None,
+    which_fn: Any = shutil.which,
+) -> dict[str, Any]:
+    """Check whether the privileged stager, policy, digests, and runtime tools are properly set up."""
+    file_map = system_file_map if system_file_map is not None else SYSTEM_FILE_MAP
+    expected = parse_sha256sums(plugin_dir / "SHA256SUMS")
+
+    missing_files: list[str] = []
+    outdated_files: list[str] = []
+
+    for rel, dest in file_map.items():
+        if not dest.is_file():
+            missing_files.append(str(dest))
+            continue
+        exp_sha = expected.get(rel)
+        if exp_sha:
+            try:
+                actual_sha = core.sha256_file(dest)
+            except OSError:
+                outdated_files.append(str(dest))
+                continue
+            if actual_sha != exp_sha:
+                outdated_files.append(str(dest))
+
+    missing_tools: list[str] = []
+    pkexec_ok = bool(which_fn("pkexec"))
+    if not pkexec_ok:
+        missing_tools.append("pkexec")
+    if not (which_fn("bsdtar") or which_fn("7z")):
+        missing_tools.append("bsdtar (or 7z)")
+
+    installer_ok = (plugin_dir / "install-system.sh").is_file() and (plugin_dir / "SHA256SUMS").is_file()
+    can_self_install = pkexec_ok and installer_ok
+
+    if missing_tools:
+        status = "missing_deps"
+        summary = f"Missing required system tool(s): {', '.join(missing_tools)}"
+    elif missing_files:
+        status = "missing"
+        summary = "One-time administrator setup is required to enable EFI BIOS staging."
+    elif outdated_files:
+        status = "outdated"
+        summary = "Installed BIOS flasher is older than this plugin version and needs a quick update."
+    else:
+        status = "ready"
+        summary = "BIOS flasher and Polkit policy are installed and verified."
+
+    return {
+        "status": status,
+        "installed": status == "ready",
+        "needsUpdate": status == "outdated",
+        "missingFiles": missing_files,
+        "outdatedFiles": outdated_files,
+        "missingTools": missing_tools,
+        "canSelfInstall": can_self_install,
+        "summary": summary,
+    }
 
 
 def resolve_active_catalog(explicit: Path | None = None) -> tuple[Path, str]:
@@ -54,13 +134,10 @@ def cmd_status(args: argparse.Namespace) -> int:
         else {"strategy": "none", "targetPath": "", "trigger": "", "ready": False, "reason": match["message"]}
     )
     staged = core.read_staged_receipt()
-    # If staged version is already running, treat as completed rather than pending
     if staged and staged.get("targetVersion") == hw.get("biosVersion"):
         staged = None
 
-    helper_installed = Path("/usr/local/bin/dell-bios-stage").is_file() and (
-        Path("/usr/share/polkit-1/actions/spencerbull.dell-bios.policy").is_file()
-    )
+    setup = inspect_setup_state()
 
     payload = {
         "ok": True,
@@ -76,7 +153,8 @@ def cmd_status(args: argparse.Namespace) -> int:
         "constraints": constraints,
         "handoff": handoff,
         "staged": staged,
-        "helperInstalled": helper_installed,
+        "setup": setup,
+        "helperInstalled": setup["installed"],
         "pkexecAvailable": bool(shutil.which("pkexec")),
     }
     print(json.dumps(payload))
@@ -140,7 +218,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--catalog", type=Path, default=None, help="Explicit bios-catalog.json path")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("status", help="Inspect hardware, catalog match, and constraints")
+    sub.add_parser("status", help="Inspect hardware, catalog match, setup state, and constraints")
 
     p_ref = sub.add_parser("refresh-catalog", help="Fetch updated bios-catalog.json from HTTPS URL")
     p_ref.add_argument("--url", required=True, help="HTTPS raw GitHub URL for bios-catalog.json")
