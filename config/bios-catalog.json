@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.12.15",
-  "catalogCreationDateTime": "2026-12-15T05:59:42-06:00",
+  "catalogVersion": "2026.12.18",
+  "catalogCreationDateTime": "2026-12-18T11:39:32-06:00",
   "sources": {
     "dell": {
       "name": "Dell CatalogIndexPC",
       "url": "https://downloads.dell.com/catalog/CatalogIndexPC.cab",
-      "version": "2026.12.15",
-      "creationDateTime": "2026-12-15T05:59:42-06:00"
+      "version": "2026.12.18",
+      "creationDateTime": "2026-12-18T11:39:32-06:00"
     }
   },
   "devices": {
@@ -32,19 +32,19 @@
         "minEspFreeMiB": 128
       },
       "notes": "ARM64 Snapdragon XPS 13; Dell PFS executable wrapped in UEFI Capsule header using live ESRT GUID.",
-      "modelCatalogVersion": "2026.12.13",
+      "modelCatalogVersion": "2026.12.18",
       "latest": {
-        "version": "2.14.0",
-        "vendorRelease": "2.14.0",
-        "releaseDate": "2026-08-05",
-        "releaseId": "V2N92",
+        "version": "2.16.0",
+        "vendorRelease": "2.16.0",
+        "releaseDate": "2026-12-15",
+        "releaseId": "2M0R5",
         "criticality": "urgent",
         "title": "Dell XPS 13 9345 System BIOS",
-        "fileName": "XPS_9345_2.14.0.exe",
-        "downloadUrl": "https://downloads.dell.com/FOLDER14764857M/1/XPS_9345_2.14.0.exe",
-        "detailsUrl": "https://www.dell.com/support/home/us/en/19/Drivers/DriversDetails?driverId=V2N92",
-        "sizeBytes": 16346008,
-        "sha256": "0613142b354706ff475e41a6e4b3fce2b5b2d6ccb406c1cb0a3c0d78554dae9f"
+        "fileName": "XPS_9345_2.16.0.exe",
+        "downloadUrl": "https://downloads.dell.com/FOLDER15221832M/1/XPS_9345_2.16.0.exe",
+        "detailsUrl": "https://www.dell.com/support/home/us/en/19/Drivers/DriversDetails?driverId=2M0R5",
+        "sizeBytes": 16588752,
+        "sha256": "bdd3ac92a6266f3047b21da9934b5657a1713b9de3962de82f73bd34e59a3e6a"
       }
     },
     "0C87": {
@@ -68,7 +68,7 @@
         "minEspFreeMiB": 128
       },
       "notes": "Dell PFS executable wrapped in UEFI Capsule header using live ESRT System Firmware GUID.",
-      "modelCatalogVersion": "2026.12.13",
+      "modelCatalogVersion": "2026.12.18",
       "latest": {
         "version": "1.31.1",
         "vendorRelease": "1.31.1",
@@ -104,7 +104,7 @@
         "minEspFreeMiB": 128
       },
       "notes": "Dell PFS executable wrapped in UEFI Capsule header using live ESRT System Firmware GUID.",
-      "modelCatalogVersion": "2026.12.13",
+      "modelCatalogVersion": "2026.12.18",
       "latest": {
         "version": "1.26.0",
         "vendorRelease": "1.26.0",
@@ -176,19 +176,19 @@
         "minEspFreeMiB": 128
       },
       "notes": "Dell PFS executable wrapped in UEFI Capsule header using live ESRT System Firmware GUID.",
-      "modelCatalogVersion": "2026.12.13",
+      "modelCatalogVersion": "2026.12.18",
       "latest": {
-        "version": "1.26.0",
-        "vendorRelease": "1.26.0",
-        "releaseDate": "2026-11-24",
-        "releaseId": "47D2H",
-        "criticality": "urgent",
+        "version": "1.27.1",
+        "vendorRelease": "1.27.1",
+        "releaseDate": "2026-12-18",
+        "releaseId": "2YWCX",
+        "criticality": "recommended",
         "title": "Dell XPS 9350 System BIOS",
-        "fileName": "XPS_13_9350_1.26.0_64.exe",
-        "downloadUrl": "https://downloads.dell.com/FOLDER15059108M/1/XPS_13_9350_1.26.0_64.exe",
-        "detailsUrl": "https://www.dell.com/support/home/us/en/19/Drivers/DriversDetails?driverId=47D2H",
-        "sizeBytes": 25193760,
-        "sha256": "5940179433940efe5a7570c90b1fd2669ac56f4630994d4518022a58c5cdb6ae"
+        "fileName": "XPS_13_9350_1.27.1_64.exe",
+        "downloadUrl": "https://downloads.dell.com/FOLDER15198667M/1/XPS_13_9350_1.27.1_64.exe",
+        "detailsUrl": "https://www.dell.com/support/home/us/en/19/Drivers/DriversDetails?driverId=2YWCX",
+        "sizeBytes": 25196168,
+        "sha256": "908b3e9753df6aa0d51c704f80c7ed2d52dcf9b85053b0af1bd63a44b1a57952"
       }
     },
     "0DBA": {
@@ -212,19 +212,19 @@
         "minEspFreeMiB": 128
       },
       "notes": "Dell PFS executable wrapped in UEFI Capsule header using live ESRT System Firmware GUID.",
-      "modelCatalogVersion": "2026.12.13",
+      "modelCatalogVersion": "2026.12.18",
       "latest": {
-        "version": "1.13.0",
-        "vendorRelease": "1.13.0",
-        "releaseDate": "2026-11-17",
-        "releaseId": "7DTJ1",
-        "criticality": "urgent",
+        "version": "1.14.0",
+        "vendorRelease": "1.14.0",
+        "releaseDate": "2026-12-16",
+        "releaseId": "CP1RN",
+        "criticality": "recommended",
         "title": "Dell XPS 14 DA14260/16 DA16260 System BIOS",
-        "fileName": "XPS_DA14260_DA16260_1.13.0.exe",
-        "downloadUrl": "https://downloads.dell.com/FOLDER15096940M/1/XPS_DA14260_DA16260_1.13.0.exe",
-        "detailsUrl": "https://www.dell.com/support/home/us/en/19/Drivers/DriversDetails?driverId=7DTJ1",
-        "sizeBytes": 26719768,
-        "sha256": "b9f8a9d4a0f451bf72157198368120da88c64c5661f90cb012054885378e19da"
+        "fileName": "XPS_DA14260_DA16260_1.14.0.exe",
+        "downloadUrl": "https://downloads.dell.com/FOLDER15246597M/1/XPS_DA14260_DA16260_1.14.0.exe",
+        "detailsUrl": "https://www.dell.com/support/home/us/en/19/Drivers/DriversDetails?driverId=CP1RN",
+        "sizeBytes": 26732440,
+        "sha256": "d09853a3be52059e51ccd2d88f1defa3efebd693530cd27e1925a9be3a573cb8"
       }
     },
     "0E53": {
@@ -248,7 +248,7 @@
         "minEspFreeMiB": 160
       },
       "notes": "Insyde H2OFFT multi-FD package (Panther Lake / Wildcat Lake selected strictly by live CPUID).",
-      "modelCatalogVersion": "2026.12.13",
+      "modelCatalogVersion": "2026.12.18",
       "latest": {
         "version": "1.6.0",
         "vendorRelease": "A06",
@@ -284,7 +284,7 @@
         "minEspFreeMiB": 160
       },
       "notes": "Insyde H2OFFT multi-FD package (Panther Lake / Wildcat Lake selected strictly by live CPUID).",
-      "modelCatalogVersion": "2026.12.13",
+      "modelCatalogVersion": "2026.12.18",
       "latest": {
         "version": "1.6.0",
         "vendorRelease": "A06",
