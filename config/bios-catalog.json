@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.12.22",
-  "catalogCreationDateTime": "2026-12-22T03:24:33-06:00",
+  "catalogVersion": "2026.12.24",
+  "catalogCreationDateTime": "2026-12-24T03:30:56-06:00",
   "sources": {
     "dell": {
       "name": "Dell CatalogIndexPC",
       "url": "https://downloads.dell.com/catalog/CatalogIndexPC.cab",
-      "version": "2026.12.22",
-      "creationDateTime": "2026-12-22T03:24:33-06:00"
+      "version": "2026.12.24",
+      "creationDateTime": "2026-12-24T03:30:56-06:00"
     }
   },
   "devices": {
@@ -32,7 +32,7 @@
         "minEspFreeMiB": 128
       },
       "notes": "ARM64 Snapdragon XPS 13; Dell PFS executable wrapped in UEFI Capsule header using live ESRT GUID.",
-      "modelCatalogVersion": "2026.12.20",
+      "modelCatalogVersion": "2026.12.23",
       "latest": {
         "version": "2.16.0",
         "vendorRelease": "2.16.0",
@@ -68,7 +68,7 @@
         "minEspFreeMiB": 128
       },
       "notes": "Dell PFS executable wrapped in UEFI Capsule header using live ESRT System Firmware GUID.",
-      "modelCatalogVersion": "2026.12.21",
+      "modelCatalogVersion": "2026.12.23",
       "latest": {
         "version": "1.31.1",
         "vendorRelease": "1.31.1",
@@ -104,7 +104,7 @@
         "minEspFreeMiB": 128
       },
       "notes": "Dell PFS executable wrapped in UEFI Capsule header using live ESRT System Firmware GUID.",
-      "modelCatalogVersion": "2026.12.21",
+      "modelCatalogVersion": "2026.12.23",
       "latest": {
         "version": "1.27.1",
         "vendorRelease": "1.27.1",
@@ -176,7 +176,7 @@
         "minEspFreeMiB": 128
       },
       "notes": "Dell PFS executable wrapped in UEFI Capsule header using live ESRT System Firmware GUID.",
-      "modelCatalogVersion": "2026.12.21",
+      "modelCatalogVersion": "2026.12.23",
       "latest": {
         "version": "1.27.1",
         "vendorRelease": "1.27.1",
@@ -212,7 +212,7 @@
         "minEspFreeMiB": 128
       },
       "notes": "Dell PFS executable wrapped in UEFI Capsule header using live ESRT System Firmware GUID.",
-      "modelCatalogVersion": "2026.12.21",
+      "modelCatalogVersion": "2026.12.23",
       "latest": {
         "version": "1.14.0",
         "vendorRelease": "1.14.0",
